@@ -126,6 +126,8 @@ function App() {
           <a className="standalone-energy-link is-active" href="/energy">全球能源网</a>
           <a className="standalone-energy-link" href="/catalog">代理购电</a>
           <a className="standalone-energy-link" href="/green">绿证绿电</a>
+          <span className="standalone-energy-spacer" />
+          <button type="button" className="standalone-energy-theme" onClick={()=>useVisualTheme.getState().setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?'切换浅色':'切换深色'}</button>
         </nav>
         <main className="standalone-energy-main">
           <section className="standalone-energy-map">
