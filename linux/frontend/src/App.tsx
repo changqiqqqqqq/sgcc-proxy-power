@@ -124,7 +124,8 @@ function App() {
           <a className="standalone-energy-brand" href="/energy">能源工作台</a>
           <span className="standalone-energy-divider" />
           <a className="standalone-energy-link is-active" href="/energy">全球能源网</a>
-          <a className="standalone-energy-link" href="/catalog">资料目录</a>
+          <a className="standalone-energy-link" href="/catalog">代理购电</a>
+          <a className="standalone-energy-link" href="/green">绿证绿电</a>
         </nav>
         <main className="standalone-energy-main">
           <section className="standalone-energy-map">
