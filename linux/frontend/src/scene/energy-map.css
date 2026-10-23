@@ -2,14 +2,15 @@
   --energy-surface: rgba(247,250,248,.95);
   --energy-border: rgba(119,147,134,.32);
   --energy-text: #20353e;
-  --energy-muted: #6a8187;
+  --energy-muted: #4d6a72;
   --energy-soft: rgba(28,55,45,.05);
   --energy-accent: #3c9587;
   color: var(--energy-text);
 }
 
 .standalone-energy-shell { width:100%; height:100%; display:flex; flex-direction:column; background:#0e151b; color:#e5eaf0; }
-.standalone-energy-shell[data-theme="light"] { background:#f4f7f6; color:#1f2937; }
+.standalone-energy-shell[data-theme="light"] { background:linear-gradient(180deg,#e8eef0 0%,#eef3f4 45%,#f4f7f6 100%); color:#1f2937; }
+.standalone-energy-shell[data-theme="light"] .standalone-energy-map { background:radial-gradient(ellipse at 50% 42%,#dfe9ec 0%,#e9f0f2 55%,#eef3f4 100%); }
 .standalone-energy-shell[data-theme="light"] .standalone-energy-nav { background:#ffffff; border-bottom-color:#dce4e1; }
 .standalone-energy-shell[data-theme="light"] .standalone-energy-nav a { color:#55606b; }
 .standalone-energy-shell[data-theme="light"] .standalone-energy-brand { color:#1f2937 !important; }
@@ -50,6 +51,10 @@
 .energy-world button { cursor:pointer; }
 .energy-vignette { position:absolute; inset:0; pointer-events:none; z-index:1; }
 .is-dark .energy-vignette { background:linear-gradient(90deg,rgba(6,7,9,.35),transparent 28%,transparent 72%,rgba(6,7,9,.18)); }
+.is-light .energy-vignette { background:linear-gradient(90deg,rgba(226,236,238,.55),transparent 30%,transparent 70%,rgba(226,236,238,.35)); }
+.is-light .energy-heading h1 { text-shadow:0 1px 8px rgba(233,240,242,.9); }
+.is-light .energy-heading p { opacity:.9; }
+.is-light .energy-eyebrow i,.is-light .energy-data-tag em { opacity:.75; }
 .energy-heading { position:absolute; z-index:2; top:32px; left:34px; pointer-events:none; }
 .energy-eyebrow { display:flex; gap:8px; align-items:center; font:500 10px/1.5 'Cascadia Code',Consolas,monospace; letter-spacing:.17em; color:var(--energy-muted); }
 .energy-eyebrow>span { width:6px; height:6px; border-radius:50%; background:var(--energy-accent); box-shadow:0 0 8px #6cc7b733; }
