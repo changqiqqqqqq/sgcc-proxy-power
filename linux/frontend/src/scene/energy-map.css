@@ -8,7 +8,7 @@
   color: var(--energy-text);
 }
 
-.standalone-energy-shell { width:100%; height:100%; display:flex; flex-direction:column; background:#060709; color:#e5eaf0; }
+.standalone-energy-shell { width:100%; height:100%; display:flex; flex-direction:column; background:#0e151b; color:#e5eaf0; }
 .standalone-energy-nav { height:42px; flex:0 0 42px; display:flex; align-items:center; gap:6px; padding:0 18px; background:#101317; border-bottom:1px solid rgba(173,192,210,.15); z-index:30; }
 .standalone-energy-nav a { color:#a7b1ba; text-decoration:none; font-size:12px; }
 .standalone-energy-brand { color:#e5eaf0 !important; font-weight:600; letter-spacing:.04em; margin-right:8px; }
@@ -35,7 +35,7 @@
   --energy-muted: #83909d;
   --energy-soft: rgba(175,197,213,.04);
   --energy-accent: #8ed8c5;
-  background: #060709;
+  background: #0e151b;
 }
 .energy-world button { cursor:pointer; }
 .energy-vignette { position:absolute; inset:0; pointer-events:none; z-index:1; }
