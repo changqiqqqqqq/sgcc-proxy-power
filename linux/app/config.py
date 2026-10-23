@@ -40,6 +40,11 @@ class Settings:
     max_download_mb: int = 200
     admin_token: str = ""
     timezone: str = "Asia/Shanghai"
+    green_enabled: bool = True
+    green_cron: str = "0 * * * *"
+    green_legacy_base: str = "http://103.120.198.33:21004/px-green-out"
+    green_power_base: str = "https://gp.poweremarket.com/rept/ma/gcc/gcc/publicHomePage"
+    green_timeout_seconds: int = 30
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -63,6 +68,11 @@ class Settings:
             max_download_mb=_int_env("SGCC_MAX_DOWNLOAD_MB", 200),
             admin_token=os.getenv("SGCC_ADMIN_TOKEN", "").strip(),
             timezone=os.getenv("SGCC_TIMEZONE", "Asia/Shanghai").strip(),
+            green_enabled=_bool_env("SGCC_GREEN_ENABLED", True),
+            green_cron=os.getenv("SGCC_GREEN_CRON", "0 * * * *").strip(),
+            green_legacy_base=os.getenv("SGCC_GREEN_LEGACY_BASE", "http://103.120.198.33:21004/px-green-out").strip(),
+            green_power_base=os.getenv("SGCC_GREEN_POWER_BASE", "https://gp.poweremarket.com/rept/ma/gcc/gcc/publicHomePage").strip(),
+            green_timeout_seconds=_int_env("SGCC_GREEN_TIMEOUT_SECONDS", 30),
         )
 
     @property

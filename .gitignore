@@ -3,6 +3,16 @@
 !**/data/.gitkeep
 !**/data/downloads/
 !**/data/downloads/.gitkeep
+# Frontend demo/map datasets are versioned inputs, not runtime state.
+!linux/frontend/public/
+!linux/frontend/public/data/
+!linux/frontend/public/data/earth-land.geojson
+!linux/frontend/public/data/earth-borders.geojson
+!linux/frontend/public/data/china-provinces.geojson
+!linux/frontend/public/data/energy-plants.geojson
+!linux/frontend/public/data/proxy-price-merged.json
+!linux/frontend/public/data/spot-price.json
+!linux/frontend/public/data/spot-price-summary.json
 **/provinces/
 **/provinces_verified/
 **/csg_documents/
@@ -33,6 +43,13 @@ build/
 build_v*/
 dist/
 *.spec
+
+# Node / frontend dependencies
+node_modules/
+
+# Editor and local scratch
+.idea/
+.tmp/
 
 # Large exploratory captures
 work/

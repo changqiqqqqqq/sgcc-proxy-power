@@ -16,6 +16,7 @@ from urllib.parse import quote
 import uvicorn
 from fastapi import Body, Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
 from . import __version__
@@ -23,10 +24,14 @@ from .catalog import CatalogStore, safe_name
 from .config import Settings
 from .scheduler import ScheduleController
 from .service import AppService
+from .green import GreenCollector, GreenStore, export_workbook
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
-WEB_FILE = PROJECT_DIR / "web" / "index.html"
+LEGACY_WEB_FILE = PROJECT_DIR / "web" / "legacy.html"
+GREEN_WEB_FILE = PROJECT_DIR / "web" / "green.html"
+WEB_DIST = PROJECT_DIR / "web" / "dist"
+WEB_DATA = WEB_DIST / "data"
 SEED_CATALOG = PROJECT_DIR / "seed" / "catalog.json"
 SEED_CSG_CATALOG = PROJECT_DIR / "seed" / "csg_catalog.json"
 
@@ -97,6 +102,21 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         download_after_scan=settings.download_after_scan,
         on_change=schedule_changed,
     )
+    green_store = GreenStore(settings.data_dir / "green.db")
+    green_collector = GreenCollector(
+        green_store,
+        settings.green_legacy_base,
+        settings.green_power_base,
+        settings.green_timeout_seconds,
+    )
+    green_schedule = ScheduleController(
+        green_collector.collect,
+        settings.data_dir / "green-schedule.json",
+        enabled=settings.green_enabled,
+        cron=settings.green_cron,
+        timezone=settings.timezone,
+        download_after_scan=False,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -105,26 +125,95 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
             service.scan()
         yield
         schedule.stop()
+        green_schedule.stop()
+        green_store.close()
 
     app = FastAPI(title="95598 代理购电资料服务", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.service = service
     app.state.scheduler = schedule
     app.state.schedule = schedule
+    app.state.green_schedule = green_schedule
+    # Keep green data collection active for both uvicorn and embedded TestClient
+    # callers; start() is idempotent and lifespan will stop it on shutdown.
+    green_schedule.start()
 
     def require_admin(x_admin_token: str = Header(default="")) -> None:
         if settings.admin_token and not hmac.compare_digest(x_admin_token, settings.admin_token):
             raise HTTPException(status_code=401, detail="管理令牌错误")
 
+    if WEB_DIST.is_dir():
+        app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="frontend-assets")
+    if WEB_DATA.is_dir():
+        app.mount("/data", StaticFiles(directory=WEB_DATA), name="frontend-data")
+
     @app.get("/", response_class=HTMLResponse)
+    @app.get("/energy", response_class=HTMLResponse)
     def index():
-        if not WEB_FILE.is_file():
-            raise HTTPException(status_code=500, detail="管理页面缺失")
-        return HTMLResponse(WEB_FILE.read_text(encoding="utf-8"))
+        frontend_index = WEB_DIST / "index.html"
+        if frontend_index.is_file():
+            return HTMLResponse(frontend_index.read_text(encoding="utf-8"))
+        if LEGACY_WEB_FILE.is_file():
+            return HTMLResponse(LEGACY_WEB_FILE.read_text(encoding="utf-8"))
+        raise HTTPException(status_code=500, detail="管理页面缺失")
+
+    @app.get("/legacy", response_class=HTMLResponse)
+    @app.get("/catalog", response_class=HTMLResponse)
+    def legacy_index():
+        if not LEGACY_WEB_FILE.is_file():
+            raise HTTPException(status_code=404, detail="兼容管理页面缺失")
+        return HTMLResponse(LEGACY_WEB_FILE.read_text(encoding="utf-8"))
+
+    @app.get("/green", response_class=HTMLResponse)
+    def green_index():
+        if not GREEN_WEB_FILE.is_file():
+            raise HTTPException(status_code=500, detail="绿证绿电页面缺失")
+        return HTMLResponse(GREEN_WEB_FILE.read_text(encoding="utf-8"))
 
     @app.get("/api/health")
     def health():
         return {"ok": True, "service": "sgcc-proxy-power", "version": __version__}
+
+    @app.get("/api/green/summary")
+    def green_summary():
+        return {"ok": True, **green_store.latest(), "schedule": green_schedule.snapshot()}
+
+    @app.get("/api/green/trade")
+    def green_trade(limit: int = 500):
+        return {"ok": True, "rows": green_store.rows("green_trade", min(max(limit, 1), 200000))}
+
+    @app.get("/api/green/listing")
+    def green_listing(limit: int = 500):
+        return {"ok": True, "rows": green_store.rows("green_listing", min(max(limit, 1), 200000))}
+
+    @app.get("/api/green/purchase")
+    def green_purchase(limit: int = 500):
+        return {"ok": True, "rows": green_store.rows("green_purchase", min(max(limit, 1), 200000))}
+
+    @app.get("/api/green/flow")
+    def green_flow(limit: int = 500):
+        return {"ok": True, "rows": green_store.rows("green_flow", min(max(limit, 1), 200000))}
+
+    @app.post("/api/green/refresh", dependencies=[Depends(require_admin)])
+    def green_refresh():
+        return green_collector.collect()
+
+    @app.get("/api/green/schedule")
+    def green_schedule_status():
+        return {"ok": True, "schedule": green_schedule.snapshot()}
+
+    @app.post("/api/green/schedule", dependencies=[Depends(require_admin)])
+    def green_schedule_update(payload: dict[str, Any] = Body(default_factory=dict)):
+        try:
+            value = green_schedule.update(payload)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, "message": "绿证绿电定时采集设置已保存。", "schedule": value}
+
+    @app.get("/api/green/export")
+    def green_export():
+        path = export_workbook(green_store)
+        return FileResponse(path, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename="绿证绿电数据.xlsx", background=BackgroundTask(lambda: path.unlink(missing_ok=True)))
 
     @app.get("/api/status")
     async def status():
@@ -274,6 +363,81 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         store = _price_store()
         try:
             return {"ok": True, **store.summary()}
+        finally:
+            store.close()
+
+    def _price_map_payload(*, month: str = "", field: str = "price", usage_type1: str = "", voltage: str = ""):
+        """Aggregate the multidimensional price table for map consumers."""
+        from collections import defaultdict
+
+        field_sources = {"price": "proxy_price", "peak": "proxy_high", "normal": "proxy_flat", "valley": "proxy_low"}
+        if field not in field_sources:
+            raise HTTPException(status_code=400, detail=f"不支持的价格指标：{field}")
+        store = _price_store()
+        try:
+            grouped: dict[tuple[str, str], dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+            aliases = {
+                "陕西省榆林地区": "陕西省",
+                "内蒙古东部地区": "内蒙古自治区",
+                "河北省南部": "河北省",
+                "河北省北部": "河北省",
+                "广东省珠三角五市": "广东省",
+                "广东省东西两翼地区": "广东省",
+                "广东省粤北山区": "广东省",
+                "广东省惠州市": "广东省",
+                "广东省江门市": "广东省",
+            }
+            _total, rows = store.query(month=month.strip(), usage_type1=usage_type1.strip(), voltage=voltage.strip(), limit=200000)
+            for row in rows:
+                region = aliases.get(str(row.get("region") or "").strip(), str(row.get("region") or "").strip())
+                month = str(row.get("month") or "").strip()
+                if not region or not month:
+                    continue
+                bucket = grouped[(region, month)]
+                for output, source in field_sources.items():
+                    value = row.get(source) if isinstance(row.get(source), (int, float)) and row.get(source) > 0 else None
+                    if value is not None:
+                        bucket[output].append(float(value))
+            result: dict[str, dict[str, dict[str, float | int]]] = defaultdict(dict)
+            for (region, month), values in grouped.items():
+                item: dict[str, float | int] = {key: sum(items) / len(items) if items else 0 for key, items in values.items()}
+                for key in field_sources:
+                    item.setdefault(key, 0)
+                item["subRegions"] = max((len(items) for items in values.values()), default=1)
+                result[region][month] = item
+            return {"ok": True, "data": result}
+        finally:
+            store.close()
+
+    @app.get("/api/prices/map-data")
+    def price_map_data(month: str = "", field: str = "price", usage_type1: str = "", voltage: str = ""):
+        return _price_map_payload(month=month, field=field, usage_type1=usage_type1, voltage=voltage)
+
+    @app.get("/api/prices/map")
+    def price_map(month: str = "", field: str = "price", usage_type1: str = "", voltage: str = ""):
+        payload = _price_map_payload(month=month, field=field, usage_type1=usage_type1, voltage=voltage)
+        values = [item[field] for months in payload["data"].values() for item in months.values() if item[field] > 0]
+        rows = []
+        for region, months in payload["data"].items():
+            item = months.get(month) if month else next(iter(months.values()), None)
+            if item and item[field] > 0:
+                rows.append({"name": region, "aliases": [region], "value": item[field], "rows": item["subRegions"]})
+        return {"ok": True, "month": month, "field": field, "unit": "元/kWh", "defaults": {"usage_type1": usage_type1, "voltage": voltage}, "range": {"min": min(values) if values else 0, "max": max(values) if values else 0}, "regions": rows}
+
+    @app.get("/api/prices/filters")
+    def price_filters():
+        store = _price_store()
+        try:
+            return {"ok": True, **store.summary(), "fields": ["price", "peak", "normal", "valley"]}
+        finally:
+            store.close()
+
+    @app.get("/api/prices/region/{region}")
+    def price_region(region: str, month: str = "", usage_type1: str = "", voltage: str = ""):
+        store = _price_store()
+        try:
+            _total, rows = store.query(region=region.strip(), month=month.strip(), usage_type1=usage_type1.strip(), voltage=voltage.strip(), limit=200000)
+            return {"ok": True, "region": region, "month": month, "rows": rows}
         finally:
             store.close()
 

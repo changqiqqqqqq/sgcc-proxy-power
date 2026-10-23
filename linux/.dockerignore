@@ -9,3 +9,6 @@ data/*
 !data/downloads/.gitkeep
 tests/
 *.zip
+frontend/node_modules/
+frontend/dist/
+web/dist/

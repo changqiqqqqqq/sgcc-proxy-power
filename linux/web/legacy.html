@@ -4,12 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
-  <title>95598 代理购电资料中心</title>
+  <title>代理购电</title>
   <style>
     :root { color-scheme: light; font-family: "Microsoft YaHei", "Segoe UI", Arial, sans-serif; --brand:#1677ff; --brand-dark:#095dcc; --border:#e3e9f0; --muted:#64748b; --ink:#1f2937; --ok:#16803c; --warn:#a16207; --danger:#b91c1c; }
     * { box-sizing:border-box; }
     [hidden] { display:none !important; }
     body { margin:0; background:#f4f7fb; color:var(--ink); }
+    .portal-switcher { width:min(1640px,calc(100vw - 32px)); margin:10px auto 0; min-height:42px; display:flex; align-items:center; gap:6px; padding:0 14px; border:1px solid #252f35; border-radius:8px; background:#101317; box-shadow:0 4px 16px #0f172a18; }
+    .portal-switcher a { color:#a7b1ba; text-decoration:none; font-size:12px; padding:6px 11px; border-radius:5px; }
+    .portal-switcher a:hover,.portal-switcher a.active { color:#e5eaf0; background:#3c95871f; }
+    .portal-switcher .portal-brand { color:#e5eaf0; font-weight:600; letter-spacing:.04em; margin-right:8px; }
+    .portal-divider { width:1px; height:18px; background:#ffffff24; margin-right:7px; }
     main { width:min(1640px,calc(100vw - 32px)); margin:18px auto 34px; }
     .card { background:#fff; border:1px solid var(--border); border-radius:8px; }
     header { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; padding:20px 24px 14px; }
@@ -80,10 +85,64 @@
     .tab{border:none;background:none;padding:8px 18px;cursor:pointer;font-size:14px;color:var(--muted,#5b6470);border-bottom:2px solid transparent}
     .tab.active{color:var(--accent,#2563eb);border-bottom-color:var(--accent,#2563eb);font-weight:600}
   </style>
+  <style id="catalog-theme">
+    /* 资料目录保留原有浅色数据工作台风格；导航栏使用统一品牌色。 */
+  </style>
+  <!--
+    :root { color-scheme: dark; --catalog-bg:#060709; --catalog-surface:#101317; --catalog-surface-2:#151a20; --catalog-border:rgba(173,192,210,.15); --catalog-border-soft:rgba(173,192,210,.09); --catalog-text:#e5eaf0; --catalog-muted:#83909d; --catalog-accent:#8ed8c5; }
+    body { background:var(--catalog-bg); color:var(--catalog-text); }
+    main { margin-top:12px; }
+    .card { background:var(--catalog-surface); border-color:var(--catalog-border); box-shadow:0 8px 24px #00000022; }
+    header { border-color:var(--catalog-border); }
+    h1 { color:var(--catalog-text); }
+    .sub,.header-right,.hint,.status-meta,.selection-count,footer { color:var(--catalog-muted); }
+    .toolbar { border-color:var(--catalog-border); }
+    button { border-color:var(--catalog-accent); background:#3c9587; color:#f4fffc; }
+    button:hover:not(:disabled) { background:#4ca894; }
+    button.secondary { background:var(--catalog-surface-2); color:var(--catalog-accent); border-color:var(--catalog-border); }
+    button.secondary:hover:not(:disabled) { background:#1c292a; }
+    input,select { border-color:var(--catalog-border); background:#0c1014; color:var(--catalog-text); }
+    input::placeholder { color:#687680; }
+    #status { background:#0d1217; border-color:var(--catalog-border); }
+    #status.running { background:#102126; border-left-color:var(--catalog-accent); }
+    #status.waiting,#status.warning { background:#292216; }
+    #status.ok { background:#12241e; }
+    #status.error { background:#2a171b; }
+    .badge { background:#20272d; color:#c9d3da; }
+    .badge.running { background:#18313b; color:#9dd8eb; } .badge.waiting,.badge.warning { background:#3a2d17; color:#f1ca78; } .badge.ok { background:#183126; color:#9ce0ba; } .badge.error { background:#3a1d24; color:#ffabb9; }
+    .stats { border-color:var(--catalog-border); }
+    .stat { background:#0d1217; border-color:var(--catalog-border); }
+    .stat span { color:var(--catalog-muted); }
+    .stat b { color:var(--catalog-text); }
+    .notice { background:#0d1217; color:#a7b1ba; }
+    .section-title h2 { color:var(--catalog-text); }
+    .table-wrap,.detail-table { border-color:var(--catalog-border); }
+    table { color:var(--catalog-text); }
+    th { background:#151a20; color:#aebac4; border-color:var(--catalog-border-soft); }
+    td { border-color:var(--catalog-border-soft); }
+    tbody tr.province-row:hover { background:#172126; }
+    .detail-row>td { background:#0c1116; }
+    .detail { border-color:var(--catalog-border); }
+    .detail-table { background:#101317; }
+    .detail-table th { background:#182027; }
+    .detail-url,code { color:#9aa9b5; }
+    a { color:var(--catalog-accent); }
+    .progress { background:#252e34; }
+    .dialog-head,.dialog-actions { border-color:var(--catalog-border); }
+    dialog { background:var(--catalog-surface); border-color:var(--catalog-border); color:var(--catalog-text); }
+    dialog::backdrop { background:#000000aa; }
+    .dialog-close { background:transparent; color:var(--catalog-muted); }
+    .setting-row>label:first-child { color:#c6d0d6; }
+    .tabbar { border-color:var(--catalog-border); }
+    .tab { color:var(--catalog-muted); }
+    .tab.active { color:var(--catalog-accent); border-bottom-color:var(--catalog-accent); }
+    .empty { color:var(--catalog-muted); }
+  </style>-->
 </head>
 <body>
+<nav class="portal-switcher" aria-label="业务模块切换"><a class="portal-brand" href="/energy">能源工作台</a><span class="portal-divider"></span><a href="/energy">全球能源网</a><a class="active" href="/catalog">代理购电</a><a href="/green">绿证绿电</a></nav>
 <main><section class="card">
-  <header><div><h1>95598 代理购电资料中心</h1><div class="sub">国家电网电价标准与南方电网资讯公告统一目录</div></div><div class="header-right"><span id="liveDot" class="dot"></span><span id="serverText">正在连接服务…</span></div></header>
+  <header><div><h1>代理购电</h1><div class="sub">国家电网与南方电网代理购电资料、价格和绿证绿电数据</div></div><div class="header-right"><span id="liveDot" class="dot"></span><span id="serverText">正在连接服务…</span></div></header>
   <div class="toolbar"><button id="scanBtn">扫描双电网最新目录</button><button id="scheduleBtn" class="secondary">定时设置</button><button id="refreshBtn" class="secondary">刷新目录</button><button id="statusBtn" class="secondary">刷新本地状态</button><button id="downloadAllBtn">下载全部未获取</button><button id="exportSelectedBtn" disabled>下载所选</button><button id="parseSelectedBtn" class="secondary" disabled>解析所选</button><button id="clearSelectedBtn" class="secondary" disabled>取消选择</button><span id="selectionCount" class="selection-count">已选 0 项</span><span class="spacer"></span><label class="field">操作令牌 <input id="tokenInput" type="password" placeholder="未配置时留空" style="width:150px"></label><label class="field">搜索 <input id="searchInput" class="search" type="search" placeholder="电网、省份或资料名称"></label><label class="field">类型 <select id="typeFilter"><option value="all">全部</option><option value="pdf">PDF</option><option value="image">图片</option><option value="html">网页</option><option value="other">其他</option></select></label><label class="field">状态 <select id="statusFilter"><option value="all">全部</option><option value="downloaded">已获取</option><option value="missing">未获取</option><option value="failed">失败</option></select></label></div>
   <div id="status" aria-live="polite"><div class="status-line"><span id="phaseBadge" class="badge">就绪</span><span id="statusText">正在读取目录…</span></div><div id="statusMeta" class="status-meta"></div></div>
   <div class="stats"><div class="stat"><span>省份来源</span><b id="provinceCount">0</b></div><div class="stat"><span>目录资料</span><b id="totalCount">0</b></div><div class="stat"><span>PDF</span><b id="pdfCount">0</b></div><div class="stat"><span>图片</span><b id="imageCount">0</b></div><div class="stat"><span>网页</span><b id="htmlCount">0</b></div><div class="stat"><span>其他</span><b id="otherCount">0</b></div><div class="stat"><span>已获取</span><b id="downloadedCount">0</b></div><div class="stat"><span>未获取</span><b id="missingCount">0</b></div></div>
