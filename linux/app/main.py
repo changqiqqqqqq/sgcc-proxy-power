@@ -14,8 +14,8 @@ from typing import Any
 from urllib.parse import quote
 
 import uvicorn
-from fastapi import Body, Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
@@ -25,11 +25,13 @@ from .config import Settings
 from .scheduler import ScheduleController
 from .service import AppService
 from .green import GreenCollector, GreenStore, export_workbook
+from .auth import AuthStore, SESSION_COOKIE, SESSION_MAX_AGE, render_captcha_svg
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 LEGACY_WEB_FILE = PROJECT_DIR / "web" / "legacy.html"
 GREEN_WEB_FILE = PROJECT_DIR / "web" / "green.html"
+AUTH_WEB_FILE = PROJECT_DIR / "web" / "auth.html"
 WEB_DIST = PROJECT_DIR / "web" / "dist"
 WEB_DATA = WEB_DIST / "data"
 SEED_CATALOG = PROJECT_DIR / "seed" / "catalog.json"
@@ -103,6 +105,9 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         on_change=schedule_changed,
     )
     green_store = GreenStore(settings.data_dir / "green.db")
+    auth_secret = os.getenv("SGCC_AUTH_SECRET") or settings.admin_token or "sgcc-local-dev-secret"
+    auth_store = AuthStore(settings.data_dir / "auth.db", auth_secret)
+    auth_enabled = os.getenv("SGCC_AUTH_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
     green_collector = GreenCollector(
         green_store,
         settings.green_legacy_base,
@@ -127,6 +132,7 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         schedule.stop()
         green_schedule.stop()
         green_store.close()
+        auth_store.close()
 
     app = FastAPI(title="95598 代理购电资料服务", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -142,6 +148,91 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         if settings.admin_token and not hmac.compare_digest(x_admin_token, settings.admin_token):
             raise HTTPException(status_code=401, detail="管理令牌错误")
 
+    def current_user(request: Request) -> dict[str, Any] | None:
+        token = request.cookies.get(SESSION_COOKIE, "")
+        return auth_store.verify_token(token) if token else None
+
+    def guard_page(request: Request) -> RedirectResponse | None:
+        if not auth_enabled:
+            return None
+        if auth_store.user_count() == 0:
+            return None  # 首次使用放行，方便注册首个账号
+        if current_user(request) is None:
+            return RedirectResponse(url=f"/login?next={request.url.path}", status_code=303)
+        return None
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page(request: Request):
+        if current_user(request):
+            return RedirectResponse(url="/energy", status_code=303)
+        if not AUTH_WEB_FILE.is_file():
+            raise HTTPException(status_code=500, detail="登录页面缺失")
+        return HTMLResponse(AUTH_WEB_FILE.read_text(encoding="utf-8"))
+
+    @app.get("/register", response_class=HTMLResponse)
+    def register_page(request: Request):
+        if current_user(request):
+            return RedirectResponse(url="/energy", status_code=303)
+        return RedirectResponse(url="/login?mode=register", status_code=303)
+
+    @app.get("/api/auth/captcha")
+    def auth_captcha():
+        captcha_id, code = auth_store.create_captcha()
+        return {"captcha_id": captcha_id, "svg": render_captcha_svg(code)}
+
+    def _check_captcha(payload: dict[str, Any]) -> None:
+        if not auth_store.verify_captcha(str(payload.get("captcha_id", "")), str(payload.get("captcha", ""))):
+            raise HTTPException(status_code=400, detail="验证码错误或已过期")
+
+    def _set_session(response: Response, user: dict[str, Any]) -> None:
+        response.set_cookie(SESSION_COOKIE, auth_store.issue_token(user), max_age=SESSION_MAX_AGE, httponly=True, samesite="lax")
+
+    @app.post("/api/auth/send-code")
+    def auth_send_code(payload: dict[str, Any] = Body(default_factory=dict)):
+        try:
+            result = auth_store.send_register_code(str(payload.get("account", "")))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        message = "验证码已发送，请查收" if result["sent"] else "发送通道未配置，验证码已在界面显示（开发模式）"
+        return {"ok": True, "sent": result["sent"], "account_type": result["account_type"], "dev_code": result.get("dev_code"), "message": message}
+
+    @app.post("/api/auth/register")
+    def auth_register(payload: dict[str, Any] = Body(default_factory=dict)):
+        _check_captcha(payload)
+        account = str(payload.get("account", "")).strip()
+        if not auth_store.verify_register_code(account, str(payload.get("code", ""))):
+            raise HTTPException(status_code=400, detail="注册验证码错误或已过期")
+        try:
+            user = auth_store.create_user(account, str(payload.get("password", "")))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        from fastapi.responses import JSONResponse
+        response = JSONResponse({"ok": True, "user": {"account": user["account"], "account_type": user["account_type"]}})
+        _set_session(response, user)
+        return response
+
+    @app.post("/api/auth/login")
+    def auth_login(payload: dict[str, Any] = Body(default_factory=dict)):
+        _check_captcha(payload)
+        user = auth_store.authenticate(str(payload.get("account", "")), str(payload.get("password", "")))
+        if not user:
+            raise HTTPException(status_code=401, detail="账号或密码错误")
+        from fastapi.responses import JSONResponse
+        response = JSONResponse({"ok": True, "user": {"account": user["account"], "account_type": user["account_type"]}})
+        _set_session(response, user)
+        return response
+
+    @app.post("/api/auth/logout")
+    def auth_logout():
+        from fastapi.responses import JSONResponse
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(SESSION_COOKIE)
+        return response
+
+    @app.get("/api/auth/me")
+    def auth_me(request: Request):
+        return {"ok": True, "user": current_user(request), "auth_enabled": auth_enabled, "needs_setup": auth_store.user_count() == 0}
+
     if WEB_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="frontend-assets")
     if WEB_DATA.is_dir():
@@ -149,7 +240,10 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     @app.get("/energy", response_class=HTMLResponse)
-    def index():
+    def index(request: Request):
+        denied = guard_page(request)
+        if denied:
+            return denied
         frontend_index = WEB_DIST / "index.html"
         if frontend_index.is_file():
             return HTMLResponse(frontend_index.read_text(encoding="utf-8"))
@@ -159,13 +253,19 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
 
     @app.get("/legacy", response_class=HTMLResponse)
     @app.get("/catalog", response_class=HTMLResponse)
-    def legacy_index():
+    def legacy_index(request: Request):
+        denied = guard_page(request)
+        if denied:
+            return denied
         if not LEGACY_WEB_FILE.is_file():
             raise HTTPException(status_code=404, detail="兼容管理页面缺失")
         return HTMLResponse(LEGACY_WEB_FILE.read_text(encoding="utf-8"))
 
     @app.get("/green", response_class=HTMLResponse)
-    def green_index():
+    def green_index(request: Request):
+        denied = guard_page(request)
+        if denied:
+            return denied
         if not GREEN_WEB_FILE.is_file():
             raise HTTPException(status_code=500, detail="绿证绿电页面缺失")
         return HTMLResponse(GREEN_WEB_FILE.read_text(encoding="utf-8"))

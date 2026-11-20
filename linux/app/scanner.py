@@ -54,39 +54,115 @@ async (input) => {
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const root = document.querySelector('#app')?.__vue__;
   if (!root) return {error:'Vue root not found', items:[]};
-  const seen = new Set(); const candidates = [];
-  function walk(vm, depth=0) {
-    if (!vm || seen.has(vm) || depth > 50) return;
-    seen.add(vm);
-    if (typeof vm.getElectrovalenceType === 'function' && typeof vm.loadChild === 'function') candidates.push(vm);
-    (vm.$children || []).forEach(child => walk(child, depth + 1));
-  }
-  walk(root);
-  const vm = candidates[0];
-  if (!vm) return {error:'electrovalence component not found', items:[]};
-  const codes = {provinceCode:String(region.provinceCode || ''), cityCode:String(region.cityCode || ''), countyCode:String(region.countyCode || '')};
-  if (!codes.provinceCode) return {error:'province code missing', items:[]};
-  for (const key of Object.keys(codes)) vm[key] = codes[key];
-  vm.listInformation = [];
-  try { vm.getElectrovalenceType(); } catch (e) { return {error:'getElectrovalenceType: '+String(e), items:[]}; }
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline && !(Array.isArray(vm.listInformation) && vm.listInformation.length)) await sleep(250);
-  const top = Array.isArray(vm.listInformation) ? vm.listInformation : [];
-  const category = top.find(x => /代理购电|代理/.test(String(x.classifyName || x.knoweleTitle || x.labelName || '')) && x.classifyId != null);
-  if (!category) return {error:'代理购电目录未找到', categories:top, items:[]};
-  let child = [];
+  const errors = [];
+  const categories = [];
+  const merged = [];
+  const seen = new Set();
+
+  // Channel 1: province tariff catalog (electrovalenceType / electrovalenceStandard).
   try {
-    const returned = vm.loadChild(category, null, x => { child = Array.isArray(x) ? x : []; });
-    if (returned && typeof returned.then === 'function') { const value = await returned; if (Array.isArray(value)) child = value; }
-  } catch (e) { return {error:'loadChild: '+String(e), category, items:[]}; }
-  while (Date.now() < deadline && !child.length) await sleep(250);
-  const items = child.map(x => ({
-    electricpriceTitle:String(x.electricpriceTitle || x.knoweleTitle || x.className || x.labelName || ''),
-    electricpriceInfo:String(x.electricpriceInfo || x.pdfAddress || x.classContentUrl || x.classContent || ''),
-    updateAt:String(x.updateAt || x.releaseTime || ''),
-    electricpriceId:String(x.electricpriceId || x.id || ''), raw:x
-  })).filter(x => x.electricpriceTitle && x.electricpriceInfo);
-  return {category, categories:[category], items, source:'electrovalenceStandard'};
+    const walked = new Set(); const candidates = [];
+    function walk(vm, depth=0) {
+      if (!vm || walked.has(vm) || depth > 50) return;
+      walked.add(vm);
+      if (typeof vm.getElectrovalenceType === 'function' && typeof vm.loadChild === 'function') candidates.push(vm);
+      (vm.$children || []).forEach(child => walk(child, depth + 1));
+    }
+    walk(root);
+    const vm = candidates[0];
+    if (!vm) {
+      errors.push('electrovalence component not found');
+    } else {
+      const codes = {provinceCode:String(region.provinceCode || ''), cityCode:String(region.cityCode || ''), countyCode:String(region.countyCode || '')};
+      if (!codes.provinceCode) {
+        errors.push('province code missing');
+      } else {
+        for (const key of Object.keys(codes)) vm[key] = codes[key];
+        vm.listInformation = [];
+        try {
+          vm.getElectrovalenceType();
+          const deadline = Date.now() + timeoutMs;
+          while (Date.now() < deadline && !(Array.isArray(vm.listInformation) && vm.listInformation.length)) await sleep(250);
+          const top = Array.isArray(vm.listInformation) ? vm.listInformation : [];
+          const category = top.find(x => /代理购电|代理/.test(String(x.classifyName || x.knoweleTitle || x.labelName || '')) && x.classifyId != null);
+          if (!category) {
+            errors.push('代理购电目录未找到');
+          } else {
+            categories.push(category);
+            let child = [];
+            const returned = vm.loadChild(category, null, x => { child = Array.isArray(x) ? x : []; });
+            if (returned && typeof returned.then === 'function') { const value = await returned; if (Array.isArray(value)) child = value; }
+            while (Date.now() < deadline && !child.length) await sleep(250);
+            for (const x of child) {
+              const item = {
+                electricpriceTitle:String(x.electricpriceTitle || x.knoweleTitle || x.className || x.labelName || ''),
+                electricpriceInfo:String(x.electricpriceInfo || x.pdfAddress || x.classContentUrl || x.classContent || ''),
+                updateAt:String(x.updateAt || x.releaseTime || ''),
+                electricpriceId:String(x.electricpriceId || x.id || ''), source:'electrovalenceStandard', raw:x
+              };
+              if (item.electricpriceTitle && item.electricpriceInfo && !seen.has(item.electricpriceInfo)) {
+                seen.add(item.electricpriceInfo); merged.push(item);
+              }
+            }
+          }
+        } catch (e) { errors.push('electrovalenceStandard: '+String(e)); }
+      }
+    }
+  } catch (e) { errors.push('electrovalenceStandard: '+String(e)); }
+
+  // Channel 2: disclosure list (infoPublicNew), where some provinces publish
+  // monthly proxy-purchase prices only.
+  try {
+    if (root?.$tools?.apiPost && root?.$api?.infoPublicNew && root?.$api?.infoPublicNewDetails) {
+      const orgCode = String(region.orgCode || '');
+      if (!orgCode) {
+        errors.push('P2019: province organization code not found');
+      } else {
+        const callApi = (args, key) => Promise.race([
+          root.$tools.apiPost(args, root.$api[key]),
+          new Promise((_, reject) => setTimeout(() => reject(new Error(key + ' timeout')), 30000))
+        ]);
+        const pageSize = 10;
+        let count = 0;
+        const rows = [];
+        for (let pageIndex=1; pageIndex<=40; pageIndex++) {
+          const response = await callApi({
+            pageIndex, pageSize, infoCategory:'03', orgCodeProvince:orgCode,
+            keyWords:'', orgCodeCity:'', orgCodeCounty:''
+          }, 'infoPublicNew');
+          if (response?.code !== 1) throw new Error(response?.message || 'announcement request failed');
+          const pageRows = response?.data?.list || [];
+          count = Number(response?.data?.count || count || 0);
+          rows.push(...pageRows.filter(x => /代理.*购电|购电.*代理/.test(String(x.title || ''))));
+          if (!pageRows.length || pageIndex * pageSize >= count) break;
+        }
+        const category = {classifyId:'P2019-03', classifyName:'执行的电价和收费标准 / 代理购电', orgCodeProvince:orgCode};
+        if (rows.length) categories.push(category);
+        for (const row of rows) {
+          try {
+            const response = await callApi({releaseInfoId:String(row.releaseInfoId || '')}, 'infoPublicNewDetails');
+            const detail = response?.data || {};
+            for (const attach of (detail.attachList || [])) {
+              const suffixMatch = String(attach.attachName || '').match(/(\.[a-zA-Z0-9]{2,5})$/);
+              const suffix = suffixMatch ? suffixMatch[1].toLowerCase() : '';
+              const attachId = String(attach.attachId || attach.attachUuid || '');
+              if (!attachId) continue;
+              const title = String(detail.title || row.title || '') + ((detail.attachList || []).length > 1 ? ' - ' + String(attach.attachName || attachId) : '');
+              const item = {electricpriceId:String(row.releaseInfoId || ''), electricpriceTitle:title,
+                electricpriceInfo:'/omg-static/' + attachId + suffix, updateAt:String(row.releaseTime || detail.releaseTime || ''),
+                attachName:String(attach.attachName || ''), attachId, releaseInfoId:String(row.releaseInfoId || ''), source:'P2019'};
+              if (!seen.has(item.electricpriceInfo)) { seen.add(item.electricpriceInfo); merged.push(item); }
+            }
+          } catch (e) { errors.push('P2019 detail: '+String(e)); }
+        }
+      }
+    } else {
+      errors.push('P2019: disclosure API not found');
+    }
+  } catch (e) { errors.push('P2019: '+String(e)); }
+
+  if (!merged.length && errors.length) return {error:errors.join(' | '), categories, items:[]};
+  return {category:categories[0] || null, categories, items:merged, source:'merged', errors};
 }
 """
 
@@ -318,13 +394,13 @@ class Scanner:
                     continue
                 if value.get("error"):
                     errors.append(str(value["error"]))
+                for channel_error in value.get("errors") or []:
+                    errors.append(str(channel_error))
                 current_score = (int(bool(value.get("category"))), len(value.get("items") or []))
                 best_score = (int(bool(best[1].get("category"))), len(best[1].get("items") or []))
                 if current_score > best_score:
                     best = (region, value)
                 if value.get("category") and value.get("items"):
-                    if value.get("source") == "P2019":
-                        return self._normalize_result(province, region, value)
                     continue
             if timed_out:
                 break
