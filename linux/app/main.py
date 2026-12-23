@@ -251,16 +251,7 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
 .standalone-energy-nav{display:none!important}
 .standalone-energy-shell,.standalone-energy-main,.standalone-energy-map{height:100vh!important;min-height:100vh!important}
 </style>
-<script>
-window.addEventListener('message',function(e){
-  if(e.origin!==window.location.origin||!e.data||e.data.type!=='heli-theme')return;
-  var want=e.data.theme==='light'?'light':'dark';
-  localStorage.setItem('compute-power-visual-theme',want);
-  var shell=document.querySelector('.standalone-energy-shell');
-  var btn=document.querySelector('.standalone-energy-theme');
-  if(shell&&btn&&shell.getAttribute('data-theme')!==want){btn.click();}
-});
-</script></head>"""
+</head>"""
         return HTMLResponse(html.replace("</head>", embed_patch, 1))
 
     @app.get("/", response_class=HTMLResponse)

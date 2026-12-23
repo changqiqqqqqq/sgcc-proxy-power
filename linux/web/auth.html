@@ -62,12 +62,13 @@ input:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(45,212,191,.12)}
   <div class="foot" id="footText">还没有账号？<a id="footSwitch">立即注册</a></div>
 </div>
 </main>
+<script src="/heli/theme.js"></script>
 <script>
 const $=s=>document.querySelector(s);
-const THEME_KEY='compute-power-visual-theme';
+const { loadInitialTheme, persistTheme } = window.HeliShared;
 function applyTheme(t){document.documentElement.dataset.theme=t;$('#themeToggle').textContent=t==='dark'?'切换浅色':'切换深色';}
-applyTheme(localStorage.getItem(THEME_KEY)==='light'?'light':'dark');
-$('#themeToggle').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';localStorage.setItem(THEME_KEY,t);applyTheme(t);});
+applyTheme(loadInitialTheme());
+$('#themeToggle').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';persistTheme(t);applyTheme(t);});
 
 let mode='login',captchaId='';
 async function refreshCaptcha(){

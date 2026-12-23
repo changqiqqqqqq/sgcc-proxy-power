@@ -17,6 +17,8 @@ import {loadEnergyScene,loadAmapScene,loadBimScene,loadLayoutScene,loadProvinceS
 import { useDesignerStore } from './useDesignerStore'
 import { useVisualTheme } from './useVisualTheme'
 import './scene/campus-atlas.css'
+import './scene/energy-map.css'
+import { ProvincePriceMap } from './scene/ProvincePriceMap'
 
 const CenterWorkspace=lazy(()=>import('./components/CenterWorkspace').then(m=>({default:m.CenterWorkspace})))
 const ChinaMapViewport=lazy(()=>loadEnergyScene().then(m=>({default:m.ChinaMapViewport})))
@@ -34,6 +36,15 @@ function App() {
   const navExpanded=usePortalStore(s=>s.navExpanded)
   useEffect(()=>{if(center==='simulation')useDesignerStore.getState().setTwinMode('operate')},[center])
   const theme = useVisualTheme(s => s.theme)
+  useEffect(() => {
+    const syncTheme = (event: MessageEvent) => {
+      if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'heli-theme') return
+      const next = event.data.theme
+      if (next === 'light' || next === 'dark') useVisualTheme.getState().setTheme(next)
+    }
+    window.addEventListener('message', syncTheme)
+    return () => window.removeEventListener('message', syncTheme)
+  }, [])
   const [isNarrow, setIsNarrow] = useState(() => window.matchMedia('(max-width: 639px)').matches)
   const sceneScope = useDesignerStore((state) => state.sceneScope)
   const campusPresentation = useDesignerStore(s=>s.campusPresentation)
@@ -116,7 +127,7 @@ function App() {
 
   // The energy page is a focused business view. Keep only the map and the
   // cross-page switcher; the designer chrome belongs to the other workspaces.
-  const standaloneEnergy = sceneScope === 'china' && (window.location.pathname === '/' || window.location.pathname === '/energy' || window.location.pathname === '/energy-embed')
+  const standaloneEnergy = sceneScope === 'china' && (location.pathname === '/' || /\/energy(?:-embed)?\/?$/.test(location.pathname))
   if (standaloneEnergy) {
     return (
       <div data-theme={theme} className="standalone-energy-shell">
@@ -131,7 +142,7 @@ function App() {
         </nav>
         <main className="standalone-energy-main">
           <section className="standalone-energy-map">
-            <SceneBoundary><Suspense fallback={<div className="scene-module-loading">正在准备能源地图…</div>}><ChinaMapViewport /></Suspense></SceneBoundary>
+            <SceneBoundary fallback={<ProvincePriceMap />}><Suspense fallback={<div className="scene-module-loading">正在准备能源地图…</div>}><ChinaMapViewport /></Suspense></SceneBoundary>
           </section>
         </main>
         <Toast />

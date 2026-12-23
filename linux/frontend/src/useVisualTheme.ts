@@ -3,7 +3,7 @@ import { create } from 'zustand'
 export type VisualTheme = 'dark' | 'light'
 export type BasemapTone = 'black' | 'blueblack'
 const readTheme = (): VisualTheme => {
-  try { return localStorage.getItem('compute-power-visual-theme') === 'light' ? 'light' : 'dark' } catch { return 'dark' }
+  try { return localStorage.getItem('compute-power-visual-theme') === 'dark' ? 'dark' : 'light' } catch { return 'light' }
 }
 export const useVisualTheme = create<{ theme: VisualTheme; basemapTone: BasemapTone; setBasemapTone:(tone:BasemapTone)=>void; setTheme: (theme: VisualTheme) => void }>(set => ({
   theme: readTheme(),

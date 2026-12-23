@@ -209,3 +209,13 @@
   .energy-world .analysis-dock-wrapper { bottom:22px; min-width:320px; max-width:calc(100% - 230px); left:22px; transform:none; }
   .energy-coordinate,.energy-interaction-note { display:none; }
 }
+
+.standalone-energy-shell[data-theme="light"] .scene-module-loading { background:#eef3f4; color:#243238; }
+.province-price-map { display:grid; grid-template-rows:auto minmax(0,1fr) auto; padding:20px; box-sizing:border-box; background:#101c26; color-scheme:dark; }
+[data-theme="light"] .province-price-map { background:#f5f8fa; color-scheme:light; }
+.province-price-map header { display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+.province-price-map select { padding:6px 10px; border:1px solid #879aa6; border-radius:6px; }
+.province-price-map svg { width:100%; height:100%; }
+.province-price-map path { stroke:#fff; stroke-width:.8; cursor:pointer; }
+.province-price-map path:hover, .province-price-map path:focus { stroke:#213544; stroke-width:2; outline:none; }
+.province-price-map footer { text-align:center; font-size:13px; }
