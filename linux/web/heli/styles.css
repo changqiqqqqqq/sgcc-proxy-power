@@ -1,0 +1,276 @@
+:root {
+  font-family: "HarmonyOS Sans SC", "Alibaba PuHuiTi", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+  color: #F6F2EF;
+  background: #070B18;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { min-width: 320px; min-height: 100%; margin: 0; }
+body { min-height: 100vh; background: #070B18; }
+button, input, select, textarea { font: inherit; }
+
+.heli-layout { min-height: 100vh; background: #070B18 !important; }
+.heli-sider {
+  background: #0A0E1C !important;
+  border-inline-end: 1px solid #252C46;
+  position: fixed !important;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 20;
+}
+.heli-sider .ant-layout-sider-trigger {
+  background: #0A0E1C !important;
+  border-top: 1px solid #252C46;
+  color: #A8B1B5;
+}
+.heli-brand {
+  height: 64px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #0A0E1C;
+  border-bottom: 1px solid #252C46;
+  overflow: hidden;
+  cursor: pointer;
+}
+.heli-brand img {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  flex: 0 0 38px;
+}
+.heli-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.heli-brand h1 {
+  margin: 0;
+  color: #FF6A1A;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.heli-brand span {
+  margin-top: 2px;
+  color: #8F9BAA;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.heli-sider .ant-menu {
+  background: transparent !important;
+  border-inline-end: 0 !important;
+  padding: 10px 8px;
+}
+.heli-sider .ant-menu-item {
+  margin-block: 3px;
+  border-radius: 8px;
+}
+
+.app-content-wrap {
+  min-height: 100vh;
+  background: #070B18 !important;
+  transition: margin-inline-start 0.2s;
+}
+.app-content {
+  width: 100%;
+  max-width: 1640px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+}
+
+.workspace-topbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.workspace-page-title.ant-typography {
+  margin: 0;
+  color: #F6F2EF;
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.page-stack { display: flex; flex-direction: column; gap: 14px; }
+
+.section-card,
+.metric-card {
+  background: #151827 !important;
+  border: 1px solid #292E46 !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16) !important;
+}
+.section-card .ant-card-head {
+  min-height: 48px;
+  padding-inline: 18px;
+  border-bottom-color: #292E46;
+}
+.section-card .ant-card-head-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.section-card .ant-card-head-title::before {
+  display: inline-block;
+  width: 3px;
+  height: 13px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  background: #F15A18;
+  border-radius: 2px;
+  content: "";
+}
+.section-card .ant-card-body { padding: 16px 18px 18px; }
+
+.metric-card {
+  height: 100%;
+  background: linear-gradient(145deg, #171A2B, #151827) !important;
+}
+.metric-card .ant-card-body { padding: 15px 16px; }
+.metric-card-head { display: flex; align-items: center; justify-content: space-between; }
+.metric-card-head .ant-typography { color: #9CA3B8; font-size: 12px; }
+.metric-icon {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  color: #FF7A35;
+  background: rgba(241, 90, 24, 0.14);
+  border-radius: 6px;
+  place-items: center;
+  font-size: 14px;
+}
+.metric-value-row { display: flex; gap: 6px; align-items: baseline; margin-top: 8px; }
+.metric-value-row strong {
+  color: #F4F2FF;
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.metric-value-row span { color: #7F879D; font-size: 12px; }
+.metric-sub { margin-top: 6px; color: #8F9BAA; font-size: 12px; }
+
+.filter-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.run-status { border-radius: 8px; }
+
+.ant-table-cell { font-variant-numeric: tabular-nums; }
+.ant-table-tbody > tr:hover > td { background: #1C2033 !important; }
+.sub-table-wrap {
+  padding: 10px 14px 12px;
+  background: #0F1422;
+  border-radius: 8px;
+  border: 1px solid #252C46;
+}
+.ant-drawer-content { background: #111629 !important; }
+
+.price-band-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.price-band-box {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #29314A;
+  background: #101624;
+}
+.price-band-box small { display: block; font-size: 12px; color: #8F9BAA; }
+.price-band-box strong { display: block; margin-top: 4px; font-size: 18px; font-variant-numeric: tabular-nums; }
+.price-band-box.peak { border-color: rgba(240, 82, 82, 0.35); background: rgba(240, 82, 82, 0.08); }
+.price-band-box.peak strong { color: #FF7875; }
+.price-band-box.high { border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.08); }
+.price-band-box.high strong { color: #FFB333; }
+.price-band-box.flat { border-color: #29314A; background: #161C2E; }
+.price-band-box.flat strong { color: #DCE4E6; }
+.price-band-box.valley { border-color: rgba(45, 212, 191, 0.35); background: rgba(45, 212, 191, 0.08); }
+.price-band-box.valley strong { color: #2DD4BF; }
+
+.live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #8F9BAA;
+}
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748b;
+  display: inline-block;
+}
+.live-dot.online {
+  background: #2DD4BF;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.2);
+}
+
+.preview-iframe {
+  width: 100%;
+  height: 460px;
+  border: 1px solid #292E46;
+  border-radius: 8px;
+  background: #0A0E1C;
+}
+
+/* ===== 亮色主题（严格对齐 heli-storage-investment/web/src/styles.css） ===== */
+:root[data-theme="light"] { color: #243238; background: #F4F7F7; }
+:root[data-theme="light"] body { background: #F4F7F7; }
+:root[data-theme="light"] .heli-layout,
+:root[data-theme="light"] .app-content-wrap { background: #F4F7F7 !important; }
+:root[data-theme="light"] .heli-sider,
+:root[data-theme="light"] .heli-brand,
+:root[data-theme="light"] .heli-sider .ant-layout-sider-trigger {
+  background: #FFFFFF !important;
+  border-color: #DCE5E6 !important;
+}
+:root[data-theme="light"] .heli-brand h1 { color: #E85212; }
+:root[data-theme="light"] .heli-brand span { color: #718087; }
+:root[data-theme="light"] .workspace-page-title.ant-typography { color: #243238; }
+:root[data-theme="light"] .section-card,
+:root[data-theme="light"] .metric-card {
+  background: #FFFFFF !important;
+  border-color: #DCE5E6 !important;
+  box-shadow: 0 8px 24px rgba(44, 68, 74, 0.06) !important;
+}
+:root[data-theme="light"] .section-card .ant-card-head { border-color: #E5EBEC; }
+:root[data-theme="light"] .metric-card { background: linear-gradient(145deg, #FFFFFF, #F9FBFB) !important; }
+:root[data-theme="light"] .metric-card-head .ant-typography { color: #64767D; }
+:root[data-theme="light"] .metric-icon { color: #E85212; background: rgba(232, 82, 18, 0.10); }
+:root[data-theme="light"] .metric-value-row strong { color: #243238; }
+:root[data-theme="light"] .metric-value-row span,
+:root[data-theme="light"] .metric-sub,
+:root[data-theme="light"] .live-indicator { color: #7A8B91; }
+:root[data-theme="light"] .ant-table-tbody > tr:hover > td { background: #F0F5F5 !important; }
+:root[data-theme="light"] .sub-table-wrap { background: #F7FAFA; border-color: #DCE5E6; }
+:root[data-theme="light"] .ant-drawer-content { background: #FFFFFF !important; }
+:root[data-theme="light"] .price-band-box.flat { background: #F1F5F5; border-color: #D7E0E2; }
+:root[data-theme="light"] .price-band-box.flat strong { color: #243238; }
+:root[data-theme="light"] .price-band-box.valley strong { color: #0F8B7B; }
+:root[data-theme="light"] .price-band-box.peak strong { color: #D9363E; }
+:root[data-theme="light"] .price-band-box.high strong { color: #D48806; }
+:root[data-theme="light"] .live-dot.online { background: #0F8B7B; box-shadow: 0 0 0 3px rgba(15, 139, 123, 0.18); }
+:root[data-theme="light"] .preview-iframe { border-color: #DCE5E6; background: #FFFFFF; }
+
+@media (max-width: 767px) {
+  .app-content { padding: 12px 12px 30px; }
+  .price-band-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

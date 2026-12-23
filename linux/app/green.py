@@ -110,14 +110,24 @@ class GreenStore:
     def latest(self) -> dict[str, Any]:
         def count(table: str) -> int:
             return int(self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
-        fetched = self.conn.execute("SELECT MAX(finished_at) FROM green_runs WHERE status='success'").fetchone()[0]
+        fetched = self.conn.execute("SELECT MAX(finished_at) FROM green_runs WHERE status IN ('success','partial')").fetchone()[0]
+        last_run = self.conn.execute("SELECT status,message,finished_at FROM green_runs ORDER BY id DESC LIMIT 1").fetchone()
         summary = {}
         for row in self.conn.execute("SELECT key,value FROM green_summary ORDER BY key").fetchall():
             try:
                 summary[row["key"]] = json.loads(row["value"])
             except (TypeError, json.JSONDecodeError):
                 summary[row["key"]] = row["value"]
-        return {"trade_rows": count("green_trade"), "purchase_rows": count("green_purchase"), "listing_rows": count("green_listing"), "flow_rows": count("green_flow"), "fetched_at": fetched or "", "summary": summary}
+        return {
+            "trade_rows": count("green_trade"),
+            "purchase_rows": count("green_purchase"),
+            "listing_rows": count("green_listing"),
+            "flow_rows": count("green_flow"),
+            "fetched_at": fetched or (last_run["finished_at"] if last_run and (count("green_trade") or count("green_listing")) else ""),
+            "last_status": last_run["status"] if last_run else "",
+            "last_message": last_run["message"] if last_run else "",
+            "summary": summary,
+        }
 
     def replace_purchase(self, rows: list[dict[str, Any]]) -> int:
         for row in rows:
@@ -135,7 +145,11 @@ class GreenCollector:
         self.power_base = power_base.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
-        self.session.headers.update({"User-Agent": "sgcc-proxy-power/1.1", "Content-Type": "application/json", "Accept": "application/json"})
+        self.session.headers.update({
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        })
 
     def _post(self, url: str, payload: dict[str, Any]) -> Any:
         response = self.session.post(url, json=payload, timeout=self.timeout)
@@ -147,22 +161,61 @@ class GreenCollector:
         started = datetime.now().astimezone().isoformat(timespec="seconds")
         run_id = self.store.conn.execute("INSERT INTO green_runs(started_at,status) VALUES (?,?)", (started, "running")).lastrowid
         fetched = started
+        target_year = year or str(datetime.now().year)
+        trade = purchase = listing = flow = 0
+        warnings: list[str] = []
+        succeeded = 0
+
+        for label, fn in (
+            ("绿证交易行情", lambda: self._collect_trade(year, fetched)),
+            ("绿证求购动态", lambda: self._collect_purchase(fetched)),
+            ("实时卖方挂牌", lambda: self._collect_listing(fetched)),
+            ("广州分省流向", lambda: self._collect_flow(target_year, fetched)),
+        ):
+            try:
+                count = fn()
+                succeeded += 1
+                if label == "绿证交易行情":
+                    trade = count
+                elif label == "绿证求购动态":
+                    purchase = count
+                elif label == "实时卖方挂牌":
+                    listing = count
+                elif label == "广州分省流向":
+                    flow = count
+            except Exception as exc:
+                LOGGER.warning("green source %s failed: %s", label, exc)
+                warnings.append(f"{label}采集失败：{exc}")
+
         try:
-            trade = self._collect_trade(year, fetched)
-            purchase = self._collect_purchase(fetched)
-            listing = self._collect_listing(fetched)
-            flow = self._collect_flow(year or str(datetime.now().year), fetched)
-            self._collect_summary(year or str(datetime.now().year), fetched)
-            finished = datetime.now().astimezone().isoformat(timespec="seconds")
-            self.store.conn.execute("UPDATE green_runs SET finished_at=?,status=?,message=?,trade_rows=?,listing_rows=?,flow_rows=? WHERE id=?", (finished, "success", "采集完成", trade, listing, flow, run_id))
-            self.store.conn.commit()
-            return {"ok": True, "trade_rows": trade, "purchase_rows": purchase, "listing_rows": listing, "flow_rows": flow, "fetched_at": finished}
+            self._collect_summary(target_year, fetched)
         except Exception as exc:
-            LOGGER.exception("green data collection failed")
-            finished = datetime.now().astimezone().isoformat(timespec="seconds")
-            self.store.conn.execute("UPDATE green_runs SET finished_at=?,status=?,message=? WHERE id=?", (finished, "failed", str(exc), run_id))
-            self.store.conn.commit()
-            return {"ok": False, "message": str(exc), **self.store.latest()}
+            LOGGER.warning("green summary failed: %s", exc)
+            warnings.append(f"广州统计概览采集失败：{exc}")
+
+        finished = datetime.now().astimezone().isoformat(timespec="seconds")
+        if succeeded == 0:
+            status = "failed"
+            msg = "；".join(warnings) or "所有数据源采集失败"
+        elif warnings:
+            status = "partial"
+            msg = "部分完成：" + "；".join(warnings)
+        else:
+            status = "success"
+            msg = "采集完成"
+
+        self.store.conn.execute(
+            "UPDATE green_runs SET finished_at=?,status=?,message=?,trade_rows=?,listing_rows=?,flow_rows=? WHERE id=?",
+            (finished, status, msg, trade, listing, flow, run_id),
+        )
+        self.store.conn.commit()
+        return {
+            "ok": succeeded > 0,
+            "partial": bool(warnings and succeeded > 0),
+            "warnings": warnings,
+            "message": msg,
+            **self.store.latest(),
+        }
 
     def _collect_trade(self, year: str, fetched: str) -> int:
         provinces = self._post(f"{self.legacy_base}/greenTradeCommon/listProvice", {})

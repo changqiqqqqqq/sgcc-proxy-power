@@ -34,6 +34,7 @@ GREEN_WEB_FILE = PROJECT_DIR / "web" / "green.html"
 AUTH_WEB_FILE = PROJECT_DIR / "web" / "auth.html"
 WEB_DIST = PROJECT_DIR / "web" / "dist"
 WEB_DATA = WEB_DIST / "data"
+HELI_WEB_DIR = PROJECT_DIR / "web" / "heli"
 SEED_CATALOG = PROJECT_DIR / "seed" / "catalog.json"
 SEED_CSG_CATALOG = PROJECT_DIR / "seed" / "csg_catalog.json"
 
@@ -237,6 +238,8 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="frontend-assets")
     if WEB_DATA.is_dir():
         app.mount("/data", StaticFiles(directory=WEB_DATA), name="frontend-data")
+    if HELI_WEB_DIR.is_dir():
+        app.mount("/heli", StaticFiles(directory=HELI_WEB_DIR), name="heli-assets")
 
     @app.get("/", response_class=HTMLResponse)
     @app.get("/energy", response_class=HTMLResponse)

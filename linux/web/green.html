@@ -1,34 +1,364 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>绿证绿电</title>
-<style>
-:root{font-family:"Microsoft YaHei","Segoe UI",Arial,sans-serif;--brand:#2dd4bf;--brand-dark:#14b8a6;--border:rgba(173,192,210,.15);--muted:#83909d;--bg:#0e151b;--ink:#e5eaf0;--card:#141c23;--surface:#182128;--surface-2:#1a232b;--input:#0c1217;--row-hover:#1c2831;--btn-secondary:#1a232b;--btn-secondary-text:#5eead4;--nav-bg:#101317;--nav-ink:#a7b1ba;--nav-active:rgba(20,184,166,.16);color-scheme:dark}
-[data-theme="light"]{--brand:#0e9f8a;--brand-dark:#0b8574;--border:#dce4e1;--muted:#64748b;--bg:#f4f7f6;--ink:#1f2937;--card:#ffffff;--surface:#f6faf9;--surface-2:#eef5f2;--input:#ffffff;--row-hover:#eef7f4;--btn-secondary:#ffffff;--btn-secondary-text:#0d7d6c;--nav-bg:#ffffff;--nav-ink:#55606b;--nav-active:rgba(14,159,138,.12);color-scheme:light}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}.portal,.card{width:min(1640px,calc(100vw - 32px));margin:10px auto 0}.portal{min-height:42px;display:flex;align-items:center;gap:6px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:var(--nav-bg);box-shadow:0 4px 16px #0f172a18}.portal a{color:var(--nav-ink);text-decoration:none;font-size:12px;padding:6px 11px;border-radius:5px}.portal a.active,.portal a:hover{color:var(--ink);background:var(--nav-active)}.portal .brand{font-weight:600;color:var(--ink);margin-right:8px;letter-spacing:.04em}.portal .divider{width:1px;height:18px;background:var(--border);margin-right:7px}.portal .spacer{flex:1}.theme-btn{border:1px solid var(--border);background:transparent;color:var(--nav-ink);border-radius:5px;padding:5px 10px;font-size:12px;cursor:pointer}.theme-btn:hover{color:var(--ink);background:var(--nav-active)}
-.card{margin-top:18px;margin-bottom:34px;background:var(--card);border:1px solid var(--border);border-radius:8px}header{padding:20px 24px 14px;border-bottom:1px solid var(--border)}h1{margin:0;font-size:23px}.sub{margin-top:7px;color:var(--muted);font-size:13px}.tabs{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid var(--border)}.tab{border:0;background:none;padding:10px 18px;cursor:pointer;font-size:14px;color:var(--muted);border-bottom:2px solid transparent}.tab.active{color:var(--brand);border-bottom-color:var(--brand);font-weight:600}.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:16px 24px;border-bottom:1px solid var(--border)}button{border:1px solid var(--brand);border-radius:7px;padding:8px 13px;background:var(--brand);color:#06231f;cursor:pointer;transition:background .15s,opacity .15s;font-weight:600}button:hover:not(:disabled){background:var(--brand-dark)}button.secondary{background:var(--btn-secondary);color:var(--btn-secondary-text);border-color:var(--border)}button.secondary:hover:not(:disabled){background:var(--surface)}.spacer{flex:1}.stats{display:grid;grid-template-columns:repeat(6,minmax(130px,1fr));gap:10px;padding:16px 24px}.stat{padding:11px 13px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}.stat span{color:var(--muted);font-size:12px}.stat b{display:block;margin-top:3px;font-size:19px}.wrap{overflow:auto;margin:0 24px 24px;border:1px solid var(--border);border-radius:8px}table{width:100%;min-width:980px;border-collapse:collapse;font-size:13px}th,td{padding:10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle}th{background:var(--surface-2);color:var(--muted);white-space:nowrap;position:sticky;top:0}.empty{text-align:center;color:var(--muted);padding:32px!important}.pager{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 24px 22px;color:var(--muted);font-size:12px}.pager select{padding:5px 7px;border:1px solid var(--border);border-radius:5px;background:var(--input);color:var(--ink)}.hint{color:var(--muted);font-size:12px}@media(max-width:800px){.stats{grid-template-columns:repeat(2,1fr)}.card,.portal{width:calc(100vw - 16px)}}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="/heli/heali-energy-logo.png" />
+  <title>河狸数能 · 绿证绿电</title>
+  <link rel="stylesheet" href="/heli/vendor/reset.css" />
+  <link rel="stylesheet" href="/heli/styles.css" />
 </head>
 <body>
-<nav class="portal"><a class="brand" href="/energy">能源工作台</a><span class="divider"></span><a href="/energy">全球能源网</a><a href="/catalog">代理购电</a><a class="active" href="/green">绿证绿电</a><span class="spacer"></span><button id="themeToggle" class="theme-btn" type="button">切换浅色</button></nav>
-<main class="card"><header><h1>绿证绿电</h1><div class="sub">交易平台与广州电力交易中心公开数据</div></header>
-<div class="toolbar"><span class="hint">数据更新时间：<b id="fetchedAt">—</b></span><span class="spacer"></span><button id="refresh" class="secondary">立即更新</button><button id="export" class="secondary">导出 Excel</button><span id="hint" class="hint"></span></div>
-<div class="tabs"><button class="tab active" data-tab="overview">概览</button><button class="tab" data-tab="trade">绿证交易情况</button><button class="tab" data-tab="purchase">绿证求购动态</button><button class="tab" data-tab="listing">实时卖方挂牌</button><button class="tab" data-tab="flow">广州分省流向</button></div>
-<section id="overview"><div class="stats" id="stats"></div><div class="wrap"><table><thead><tr><th>广州统计指标</th><th>数值</th></tr></thead><tbody id="summary"></tbody></table></div></section>
-<section id="tableSection" hidden><div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div><div class="pager"><button class="secondary" id="prev">上一页</button><span id="pageInfo"></span><button class="secondary" id="next">下一页</button><label>每页 <select id="pageSize"><option>20</option><option selected>50</option><option>100</option></select> 条</label></div></section>
-</main>
-<script>
-const $=s=>document.querySelector(s);let current='overview',data={trade:[],purchase:[],listing:[],flow:[]},page=1,size=50;
-const THEME_KEY='compute-power-visual-theme';
-function applyTheme(t){document.documentElement.dataset.theme=t;$('#themeToggle').textContent=t==='dark'?'切换浅色':'切换深色';}
-applyTheme(localStorage.getItem(THEME_KEY)==='light'?'light':'dark');
-$('#themeToggle').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';localStorage.setItem(THEME_KEY,t);applyTheme(t);});
-const cols={trade:[['trade_date','日期'],['province','省份'],['avg5','5日均价'],['avg10','10日均价'],['avg_price','平均价格'],['high_price','最高价格'],['low_price','最低价格'],['volume','成交量'],['change_value','涨跌值']],purchase:[['record_id','记录ID'],['buyer','买方名称'],['project_type','项目类型'],['quantity','需求数量'],['unit_price','单价'],['contact','联系人'],['phone','联系电话'],['production_date','生产年月'],['remark','备注'],['published_at','发布时间']],listing:[['project_name','项目名称'],['province','省份'],['project_type','项目类型'],['certificate_type','绿证类型'],['production_month','生产年月'],['price','挂牌价格'],['quantity','挂牌数量'],['remaining_quantity','剩余数量'],['listed_at','挂牌时间'],['seller','卖方名称']],flow:[['year','年份'],['direction','流向'],['province','省份'],['month','月份'],['quantity','绿证数量'],['price','参考价格'],['annual_quantity','年度数量'],['rank','排名']]};
-function esc(v){return String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-async function api(path,opt={}){const r=await fetch(path,opt);const j=await r.json();if(!r.ok)throw Error(j.detail||j.message||'请求失败');return j}
-function render(){if(current==='overview')return;const c=cols[current],all=data[current]||[],pages=Math.max(1,Math.ceil(all.length/size));page=Math.min(page,pages);$('#thead').innerHTML='<tr>'+c.map(x=>`<th>${x[1]}</th>`).join('')+'</tr>';const rows=all.slice((page-1)*size,page*size);$('#tbody').innerHTML=rows.length?rows.map(r=>'<tr>'+c.map(x=>`<td>${esc(r[x[0]])}</td>`).join('')+'</tr>').join(''):`<tr><td class="empty" colspan="${c.length}">暂无数据</td></tr>`;$('#pageInfo').textContent=`第 ${page}/${pages} 页，共 ${all.length} 条`;$('#prev').disabled=page<=1;$('#next').disabled=page>=pages;}
-function showTab(t){current=t;page=1;document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));$('#overview').hidden=t!=='overview';$('#tableSection').hidden=t==='overview';render();}
-async function load(){try{const s=await api('/api/green/summary');$('#fetchedAt').textContent=s.fetched_at||'尚未采集';const cards=[['交易行情',s.trade_rows],['求购动态',s.purchase_rows],['实时挂牌',s.listing_rows],['分省流向',s.flow_rows],['数据状态',s.fetched_at?'已更新':'待采集']];$('#stats').innerHTML=cards.map(x=>`<div class="stat"><span>${x[0]}</span><b>${esc(x[1]??0)}</b></div>`).join('');const [a,b,c,d]=await Promise.all([api('/api/green/trade?limit=200000'),api('/api/green/purchase?limit=200000'),api('/api/green/listing?limit=200000'),api('/api/green/flow?limit=200000')]);data={trade:a.rows||[],purchase:b.rows||[],listing:c.rows||[],flow:d.rows||[]};$('#summary').innerHTML=Object.entries(s.summary||{}).filter(([k])=>!['trade_rows','purchase_rows','listing_rows','flow_rows','fetched_at'].includes(k)).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')||'<tr><td colspan="2" class="empty">暂无统计数据</td></tr>';render();}catch(e){$('#hint').textContent='读取失败：'+e.message}}
-document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));$('#pageSize').addEventListener('change',e=>{size=Number(e.target.value);page=1;render()});$('#prev').addEventListener('click',()=>{page--;render()});$('#next').addEventListener('click',()=>{page++;render()});$('#refresh').addEventListener('click',async()=>{const b=$('#refresh');b.disabled=true;$('#hint').textContent='正在更新…';try{await api('/api/green/refresh',{method:'POST'});await load();$('#hint').textContent='更新完成'}catch(e){$('#hint').textContent='更新失败：'+e.message}finally{b.disabled=false}});$('#export').addEventListener('click',()=>{location.href='/api/green/export'});load();
-</script>
-</body></html>
+  <div id="root"></div>
+
+  <script src="/heli/vendor/react.production.min.js"></script>
+  <script src="/heli/vendor/react-dom.production.min.js"></script>
+  <script src="/heli/vendor/dayjs.min.js"></script>
+  <script src="/heli/vendor/antd.min.js"></script>
+  <script src="/heli/vendor/icons.min.js"></script>
+  <script src="/heli/vendor/babel.min.js"></script>
+  <script src="/heli/theme.js"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+    const {
+      ConfigProvider, App: AntApp, Layout, Menu, Typography, Space, Button, Segmented,
+      Card, Row, Col, Table, Tabs, Tag, Modal, Input, Alert, message
+    } = antd;
+    const Icons = window.icons || {};
+    const {
+      FileTextOutlined, DollarOutlined, SafetyCertificateOutlined, GlobalOutlined,
+      SunOutlined, MoonOutlined, KeyOutlined, SyncOutlined, ExportOutlined,
+      ThunderboltOutlined, DatabaseOutlined, CheckCircleOutlined
+    } = Icons;
+    const {
+      loadInitialTheme, persistTheme, getAdminToken, setAdminToken, apiFetch, getAppTheme
+    } = window.HeliShared;
+
+    function MetricCard({ label, value, suffix, sub, icon }) {
+      return (
+        <Card className="metric-card" bordered={false}>
+          <div className="metric-card-head">
+            <Typography.Text type="secondary">{label}</Typography.Text>
+            <span className="metric-icon">{icon}</span>
+          </div>
+          <div className="metric-value-row">
+            <strong>{value}</strong>
+            {suffix && <span>{suffix}</span>}
+          </div>
+          {sub && <div className="metric-sub">{sub}</div>}
+        </Card>
+      );
+    }
+
+    const TABLE_COLUMNS = {
+      trade: [
+        { title: '日期', dataIndex: 'trade_date', width: 120 },
+        { title: '省份', dataIndex: 'province', width: 110 },
+        { title: '5日均价', dataIndex: 'avg5', align: 'right' },
+        { title: '10日均价', dataIndex: 'avg10', align: 'right' },
+        { title: '平均价格', dataIndex: 'avg_price', align: 'right' },
+        { title: '最高价格', dataIndex: 'high_price', align: 'right' },
+        { title: '最低价格', dataIndex: 'low_price', align: 'right' },
+        { title: '成交量', dataIndex: 'volume', align: 'right' },
+        { title: '涨跌值', dataIndex: 'change_value', align: 'right' },
+      ],
+      purchase: [
+        { title: '记录ID', dataIndex: 'record_id', width: 110 },
+        { title: '买方名称', dataIndex: 'buyer', ellipsis: true },
+        { title: '项目类型', dataIndex: 'project_type', width: 110 },
+        { title: '需求数量', dataIndex: 'quantity', align: 'right', width: 105 },
+        { title: '单价', dataIndex: 'unit_price', align: 'right', width: 90 },
+        { title: '生产年月', dataIndex: 'production_date', width: 105 },
+        { title: '联系人', dataIndex: 'contact', width: 100 },
+        { title: '联系电话', dataIndex: 'phone', width: 125 },
+        { title: '发布时间', dataIndex: 'published_at', width: 160 },
+      ],
+      listing: [
+        { title: '项目名称', dataIndex: 'project_name', ellipsis: true },
+        { title: '省份', dataIndex: 'province', width: 100 },
+        { title: '项目类型', dataIndex: 'project_type', width: 105 },
+        { title: '绿证类型', dataIndex: 'certificate_type', width: 105 },
+        { title: '生产年月', dataIndex: 'production_month', width: 100 },
+        { title: '挂牌价格', dataIndex: 'price', align: 'right', width: 95 },
+        { title: '挂牌数量', dataIndex: 'quantity', align: 'right', width: 100 },
+        { title: '剩余数量', dataIndex: 'remaining_quantity', align: 'right', width: 100 },
+        { title: '卖方名称', dataIndex: 'seller', ellipsis: true },
+        { title: '挂牌时间', dataIndex: 'listed_at', width: 155 },
+      ],
+      flow: [
+        { title: '年份', dataIndex: 'year', width: 90 },
+        { title: '流向', dataIndex: 'direction', width: 110 },
+        { title: '省份', dataIndex: 'province', width: 110 },
+        { title: '月份', dataIndex: 'month', width: 90 },
+        { title: '绿证数量', dataIndex: 'quantity', align: 'right' },
+        { title: '参考价格', dataIndex: 'price', align: 'right' },
+        { title: '年度数量', dataIndex: 'annual_quantity', align: 'right' },
+        { title: '排名', dataIndex: 'rank', align: 'right', width: 80 },
+      ],
+    };
+
+    function GreenApp() {
+      const [themeMode, setThemeMode] = useState(loadInitialTheme);
+      const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1100);
+      const [loading, setLoading] = useState(true);
+      const [refreshing, setRefreshing] = useState(false);
+      const [summary, setSummary] = useState({});
+      const [datasets, setDatasets] = useState({ trade: [], purchase: [], listing: [], flow: [] });
+      const [tokenOpen, setTokenOpen] = useState(false);
+      const [tokenDraft, setTokenDraft] = useState(getAdminToken);
+
+      useEffect(() => {
+        persistTheme(themeMode);
+      }, [themeMode]);
+
+      const loadAll = useCallback(async () => {
+        setLoading(true);
+        try {
+          const s = await apiFetch('/api/green/summary');
+          setSummary(s || {});
+          const [t, p, l, f] = await Promise.all([
+            apiFetch('/api/green/trade?limit=200000'),
+            apiFetch('/api/green/purchase?limit=200000'),
+            apiFetch('/api/green/listing?limit=200000'),
+            apiFetch('/api/green/flow?limit=200000'),
+          ]);
+          setDatasets({
+            trade: t.rows || [],
+            purchase: p.rows || [],
+            listing: l.rows || [],
+            flow: f.rows || [],
+          });
+        } catch (err) {
+          message.error('绿证数据读取失败：' + err.message);
+        } finally {
+          setLoading(false);
+        }
+      }, []);
+
+      useEffect(() => {
+        loadAll();
+      }, [loadAll]);
+
+      const handleRefresh = async () => {
+        setRefreshing(true);
+        try {
+          const res = await apiFetch('/api/green/refresh', { method: 'POST' });
+          await loadAll();
+          if (res && res.partial) {
+            message.warning('部分数据源更新完成（广州电力交易中心接口暂不可达）');
+          } else {
+            message.success('绿证绿电数据已更新');
+          }
+        } catch (err) {
+          await loadAll();
+          message.error('更新失败：' + err.message);
+        } finally {
+          setRefreshing(false);
+        }
+      };
+
+      const handleMenuClick = ({ key }) => {
+        if (key === 'catalog') window.location.href = '/catalog';
+        else if (key === 'prices') window.location.href = '/catalog#prices';
+        else if (key === 'map') window.location.href = '/energy';
+      };
+
+      const overviewEntries = Object.entries(summary.summary || {})
+        .filter(([k]) => !['trade_rows', 'purchase_rows', 'listing_rows', 'flow_rows', 'fetched_at'].includes(k))
+        .map(([k, v], idx) => ({ key: String(idx), metric: k, value: v ?? '—' }));
+
+      return (
+        <ConfigProvider theme={getAppTheme(themeMode)}>
+          <AntApp>
+            <Layout className="heli-layout">
+              <Layout.Sider
+                className="heli-sider"
+                width={216}
+                collapsible
+                collapsed={collapsed}
+                onCollapse={setCollapsed}
+                theme={themeMode === 'dark' ? 'dark' : 'light'}
+              >
+                <div className="heli-brand" onClick={() => { window.location.href = '/catalog'; }}>
+                  <img src="/heli/heali-energy-logo.png" alt="河狸数能" />
+                  {!collapsed && (
+                    <div className="heli-brand-text">
+                      <h1>河狸数能</h1>
+                      <span>95598 代理购电资料中心</span>
+                    </div>
+                  )}
+                </div>
+                <Menu
+                  mode="inline"
+                  theme={themeMode === 'dark' ? 'dark' : 'light'}
+                  selectedKeys={['green']}
+                  onClick={handleMenuClick}
+                  items={[
+                    { key: 'catalog', icon: <FileTextOutlined />, label: '代理购电资料' },
+                    { key: 'prices', icon: <DollarOutlined />, label: '购电价格数据' },
+                    { key: 'green', icon: <SafetyCertificateOutlined />, label: '绿证绿电' },
+                    { key: 'map', icon: <GlobalOutlined />, label: '全国电价地图' },
+                  ]}
+                />
+              </Layout.Sider>
+
+              <Layout className="app-content-wrap" style={{ marginInlineStart: collapsed ? 80 : 216 }}>
+                <main className="app-content">
+                  <div className="workspace-topbar">
+                    <Space align="center" size={14}>
+                      <Typography.Title level={2} className="workspace-page-title">绿证绿电</Typography.Title>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        更新时间：{summary.fetched_at || '尚未采集'}
+                      </Typography.Text>
+                    </Space>
+                    <Space wrap>
+                      <Segmented
+                        value={themeMode}
+                        onChange={setThemeMode}
+                        options={[
+                          { value: 'light', label: '亮色', icon: <SunOutlined /> },
+                          { value: 'dark', label: '暗色', icon: <MoonOutlined /> },
+                        ]}
+                      />
+                      <Button icon={<KeyOutlined />} onClick={() => { setTokenDraft(getAdminToken()); setTokenOpen(true); }}>
+                        操作令牌
+                      </Button>
+                      <Button icon={<SyncOutlined />} loading={refreshing} onClick={handleRefresh}>
+                        立即更新
+                      </Button>
+                      <Button type="primary" icon={<ExportOutlined />} onClick={() => { window.location.href = '/api/green/export'; }}>
+                        导出 Excel
+                      </Button>
+                    </Space>
+                  </div>
+
+                  <div className="page-stack">
+                    {summary.last_status && summary.last_status !== 'success' && summary.last_message && (
+                      <Alert
+                        className="run-status"
+                        type={summary.last_status === 'partial' ? 'warning' : 'error'}
+                        showIcon
+                        message={summary.last_status === 'partial' ? '部分数据源采集成功' : '上次采集存在异常'}
+                        description={summary.last_message}
+                      />
+                    )}
+                    <Row gutter={[14, 14]}>
+                      <Col xs={24} sm={12} lg={6}>
+                        <MetricCard label="绿证交易行情" value={Number(summary.trade_rows || 0).toLocaleString()} suffix="条" sub="绿证交易平台公开行情" icon={<SafetyCertificateOutlined />} />
+                      </Col>
+                      <Col xs={24} sm={12} lg={6}>
+                        <MetricCard label="绿证求购动态" value={Number(summary.purchase_rows || 0).toLocaleString()} suffix="条" sub="买方需求公告" icon={<DatabaseOutlined />} />
+                      </Col>
+                      <Col xs={24} sm={12} lg={6}>
+                        <MetricCard label="实时卖方挂牌" value={Number(summary.listing_rows || 0).toLocaleString()} suffix="条" sub="每小时定时采集" icon={<ThunderboltOutlined />} />
+                      </Col>
+                      <Col xs={24} sm={12} lg={6}>
+                        <MetricCard label="广州分省流向" value={Number(summary.flow_rows || 0).toLocaleString()} suffix="条" sub="广州电力交易中心" icon={<CheckCircleOutlined />} />
+                      </Col>
+                    </Row>
+
+                    <Card className="section-card" title="绿证绿电公开数据">
+                      <Tabs
+                        defaultActiveKey="overview"
+                        items={[
+                          {
+                            key: 'overview',
+                            label: '广州统计概览',
+                            children: (
+                              <Table
+                                rowKey="key"
+                                loading={loading}
+                                pagination={false}
+                                dataSource={overviewEntries}
+                                locale={{ emptyText: '暂无统计数据' }}
+                                columns={[
+                                  { title: '广州统计指标', dataIndex: 'metric' },
+                                  { title: '数值', dataIndex: 'value', align: 'right' },
+                                ]}
+                              />
+                            ),
+                          },
+                          {
+                            key: 'trade',
+                            label: `绿证交易情况 (${datasets.trade.length})`,
+                            children: (
+                              <Table
+                                rowKey={(_, i) => String(i)}
+                                loading={loading}
+                                columns={TABLE_COLUMNS.trade}
+                                dataSource={datasets.trade}
+                                scroll={{ x: 960 }}
+                                pagination={{ pageSize: 20, showSizeChanger: true }}
+                              />
+                            ),
+                          },
+                          {
+                            key: 'purchase',
+                            label: `绿证求购动态 (${datasets.purchase.length})`,
+                            children: (
+                              <Table
+                                rowKey={(_, i) => String(i)}
+                                loading={loading}
+                                columns={TABLE_COLUMNS.purchase}
+                                dataSource={datasets.purchase}
+                                scroll={{ x: 1080 }}
+                                pagination={{ pageSize: 20, showSizeChanger: true }}
+                              />
+                            ),
+                          },
+                          {
+                            key: 'listing',
+                            label: `实时卖方挂牌 (${datasets.listing.length})`,
+                            children: (
+                              <Table
+                                rowKey={(_, i) => String(i)}
+                                loading={loading}
+                                columns={TABLE_COLUMNS.listing}
+                                dataSource={datasets.listing}
+                                scroll={{ x: 1120 }}
+                                pagination={{ pageSize: 20, showSizeChanger: true }}
+                              />
+                            ),
+                          },
+                          {
+                            key: 'flow',
+                            label: `广州分省流向 (${datasets.flow.length})`,
+                            children: (
+                              <Table
+                                rowKey={(_, i) => String(i)}
+                                loading={loading}
+                                columns={TABLE_COLUMNS.flow}
+                                dataSource={datasets.flow}
+                                scroll={{ x: 900 }}
+                                pagination={{ pageSize: 20, showSizeChanger: true }}
+                              />
+                            ),
+                          },
+                        ]}
+                      />
+                    </Card>
+                  </div>
+                </main>
+              </Layout>
+            </Layout>
+
+            <Modal
+              title="操作令牌设置"
+              open={tokenOpen}
+              onCancel={() => setTokenOpen(false)}
+              onOk={() => { setAdminToken(tokenDraft); setTokenOpen(false); message.success('操作令牌已更新'); }}
+              okText="保存"
+              cancelText="取消"
+            >
+              <Input.Password value={tokenDraft} onChange={e => setTokenDraft(e.target.value)} placeholder="输入管理操作令牌（未配置时留空）" />
+            </Modal>
+          </AntApp>
+        </ConfigProvider>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<GreenApp />);
+  </script>
+</body>
+</html>

@@ -12,9 +12,17 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urljoin, urlparse
 
+import httpx
 from playwright.sync_api import Page, sync_playwright
 
 from .config import Settings
+
+CSG_HTTP_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Referer": "https://95598.csg.cn/",
+    "Origin": "https://95598.csg.cn",
+}
 
 
 CSG_HOME_URL = "https://95598.csg.cn/#/gd/serviceInquire/information/list"
@@ -381,37 +389,98 @@ class CSGScanner:
             "errors": errors,
         }
 
+    def _http_client(self) -> httpx.Client:
+        kwargs: dict[str, Any] = {
+            "headers": CSG_HTTP_HEADERS,
+            "timeout": httpx.Timeout(max(15, self.timeout)),
+            "follow_redirects": True,
+            "verify": False,
+        }
+        if self.settings.browser_proxy:
+            kwargs["proxy"] = self.settings.browser_proxy
+        return httpx.Client(**kwargs)
+
+    def _price_page_http(self, client: httpx.Client, province: str, area_code: str, route_prefix: str, page_id: str) -> dict[str, Any]:
+        entry = f"{CSG_ORIGIN}/#/{route_prefix}/businessPage/baseInfo/{page_id}?cname=%E7%94%B5%E4%BB%B7%E5%8F%8A%E6%94%B6%E8%B4%B9%E6%A0%87%E5%87%86"
+        captured: list[dict[str, Any]] = []
+        errors: list[str] = []
+        total = 0
+        page_count = 0
+        page_size = 15
+        for page_no in range(1, self.max_pages + 1):
+            try:
+                payload = {"areaCode": area_code[:2], "level": "1", "classId": page_id, "pageNo": page_no, "pageSize": page_size, "version": "cn"}
+                resp = client.post(CSG_ORIGIN + CSG_LIST_ENDPOINT, json=payload)
+                resp.raise_for_status()
+                total_now, page_rows, _class_name = _rows(resp.json())
+                page_count = page_no
+                total = max(total, total_now)
+                captured.extend(page_rows)
+                if not page_rows or (total > 0 and len(captured) >= total) or (total <= 0 and len(page_rows) < page_size):
+                    break
+            except Exception as exc:
+                errors.append(f"第 {page_no} 页：{exc}")
+                break
+
+        items: list[dict[str, Any]] = []
+        for row in captured:
+            title = str(row.get("infoTitle") or row.get("title") or "")
+            if not is_proxy_title(title):
+                continue
+            url = absolute_url(row.get("link") or row.get("url"))
+            if not url:
+                info_id = str(row.get("infoId") or row.get("id") or "")
+                if info_id:
+                    try:
+                        det = client.post(CSG_ORIGIN + CSG_DETAIL_ENDPOINT, json={"areaCode": area_code[:2], "infoId": info_id, "version": "cn"})
+                        det.raise_for_status()
+                        url = absolute_url(_find_link(det.json()))
+                    except Exception:
+                        url = ""
+            if not url:
+                errors.append(f"{title}：未取得附件地址")
+                continue
+            kind, extension, is_pdf = attachment_type(url, row)
+            assets: list[tuple[str, str]] = []
+            if kind == "html":
+                try:
+                    html_resp = client.get(url)
+                    html_resp.raise_for_status()
+                    assets = html_assets(html_resp.text, url)
+                except Exception:
+                    assets = []
+            if kind == "html" and not assets:
+                continue
+            for asset_kind, asset_url in assets or [(kind, url)]:
+                asset_kind, asset_ext, asset_pdf = attachment_type(asset_url, row)
+                items.append({
+                    "item_id": stable_item_id(area_code, str(row.get("infoId") or row.get("id") or ""), asset_url),
+                    "title": title, "url": asset_url, "type": asset_kind, "format": asset_kind, "extension": asset_ext,
+                    "is_pdf": asset_pdf, "downloadable": True, "province": province, "province_code": area_code,
+                    "network": "csg", "area_code": area_code, "publish_time": str(row.get("publishTime") or row.get("updateTime") or ""),
+                    "source_entry": url if assets else entry, "raw": row,
+                })
+        items = list({item["url"]: item for item in items}.values())
+        return {
+            "network": "csg", "source": "csg_price_standard", "province": province, "provinceCode": area_code,
+            "route_prefix": route_prefix, "page_id": page_id, "region": {"areaCode": area_code, "province": province},
+            "category": {"title": "电价及收费标准 / 代理购电", "id": page_id, "url": entry},
+            "tab_found": True, "tab_name": "电价及收费标准 / 代理购电", "page_count": page_count,
+            "remote_count": total, "raw_count": len(captured),
+            "proxy_record_count": sum(is_proxy_title(row.get("infoTitle") or row.get("title")) for row in captured),
+            "attachment_count": len(items), "items": items, "errors": errors,
+        }
+
     def scan(self, progress: Callable[[int, int, dict[str, Any]], None] | None = None) -> dict[str, Any]:
         results: list[dict[str, Any]] = []
-        with sync_playwright() as playwright:
-            with tempfile.TemporaryDirectory(prefix="csg-scan-") as profile:
-                options: dict[str, Any] = {
-                    "headless": self.settings.headless,
-                    "locale": "zh-CN",
-                    "viewport": {"width": 1600, "height": 1100},
-                    "ignore_https_errors": True,
-                    "args": ["--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check"],
-                }
-                if self.settings.browser_executable:
-                    options["executable_path"] = self.settings.browser_executable
-                if self.settings.browser_proxy:
-                    options["proxy"] = {"server": self.settings.browser_proxy}
-                context = playwright.chromium.launch_persistent_context(profile, **options)
-                try:
-                    for index, (province, area_code, route_prefix, page_id) in enumerate(CSG_PRICE_PROVINCES, 1):
-                        page = context.new_page()
-                        page.set_default_timeout(self.settings.navigation_timeout_seconds * 1000)
-                        try:
-                            result = self._price_page(page, province, area_code, route_prefix, page_id)
-                        finally:
-                            page.close()
-                        results.append(result)
-                        if progress:
-                            progress(index, len(CSG_PRICE_PROVINCES), result)
-                    if results and all(row.get("errors") and not row.get("items") for row in results):
-                        raise RuntimeError("南网五省接口本轮均未返回有效目录")
-                finally:
-                    context.close()
+        with self._http_client() as client:
+            for index, (province, area_code, route_prefix, page_id) in enumerate(CSG_PRICE_PROVINCES, 1):
+                result = self._price_page_http(client, province, area_code, route_prefix, page_id)
+                results.append(result)
+                if progress:
+                    progress(index, len(CSG_PRICE_PROVINCES), result)
+        if results and all(row.get("errors") and not row.get("items") for row in results):
+            raise RuntimeError("南网五省接口本轮均未返回有效目录")
         return {"schema_version": "1.0", "network": "csg", "source": CSG_HOME_URL, "scanned_at": now_iso(), "results": results}
 
 

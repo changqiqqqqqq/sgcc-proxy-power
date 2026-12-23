@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import logging
+import os
 import tempfile
 import time
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -15,6 +17,22 @@ from .config import Settings
 
 
 LOGGER = logging.getLogger(__name__)
+DISCLOSURE_URL = "https://95598.cn/osgweb/informationDisclosureDirectory"
+
+
+def _resolve_browser_executable(configured: str) -> str:
+    if configured:
+        return configured
+    if os.name == "nt":
+        for candidate in (
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ):
+            if Path(candidate).is_file():
+                return candidate
+    return ""
 ORG_CODE_BY_PROVINCE = {
     "110000": "11102", "120000": "12101", "130000": "13102", "140000": "14101",
     "150000": "15101", "210000": "21102", "220000": "22101", "230000": "23101",
@@ -50,8 +68,6 @@ READY_JS = r"""
 EXTRACT_JS = r"""
 async (input) => {
   const region = input.region || input;
-  const timeoutMs = Number(input.timeoutMs || 90000);
-  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const root = document.querySelector('#app')?.__vue__;
   if (!root) return {error:'Vue root not found', items:[]};
   const errors = [];
@@ -59,59 +75,7 @@ async (input) => {
   const merged = [];
   const seen = new Set();
 
-  // Channel 1: province tariff catalog (electrovalenceType / electrovalenceStandard).
-  try {
-    const walked = new Set(); const candidates = [];
-    function walk(vm, depth=0) {
-      if (!vm || walked.has(vm) || depth > 50) return;
-      walked.add(vm);
-      if (typeof vm.getElectrovalenceType === 'function' && typeof vm.loadChild === 'function') candidates.push(vm);
-      (vm.$children || []).forEach(child => walk(child, depth + 1));
-    }
-    walk(root);
-    const vm = candidates[0];
-    if (!vm) {
-      errors.push('electrovalence component not found');
-    } else {
-      const codes = {provinceCode:String(region.provinceCode || ''), cityCode:String(region.cityCode || ''), countyCode:String(region.countyCode || '')};
-      if (!codes.provinceCode) {
-        errors.push('province code missing');
-      } else {
-        for (const key of Object.keys(codes)) vm[key] = codes[key];
-        vm.listInformation = [];
-        try {
-          vm.getElectrovalenceType();
-          const deadline = Date.now() + timeoutMs;
-          while (Date.now() < deadline && !(Array.isArray(vm.listInformation) && vm.listInformation.length)) await sleep(250);
-          const top = Array.isArray(vm.listInformation) ? vm.listInformation : [];
-          const category = top.find(x => /代理购电|代理/.test(String(x.classifyName || x.knoweleTitle || x.labelName || '')) && x.classifyId != null);
-          if (!category) {
-            errors.push('代理购电目录未找到');
-          } else {
-            categories.push(category);
-            let child = [];
-            const returned = vm.loadChild(category, null, x => { child = Array.isArray(x) ? x : []; });
-            if (returned && typeof returned.then === 'function') { const value = await returned; if (Array.isArray(value)) child = value; }
-            while (Date.now() < deadline && !child.length) await sleep(250);
-            for (const x of child) {
-              const item = {
-                electricpriceTitle:String(x.electricpriceTitle || x.knoweleTitle || x.className || x.labelName || ''),
-                electricpriceInfo:String(x.electricpriceInfo || x.pdfAddress || x.classContentUrl || x.classContent || ''),
-                updateAt:String(x.updateAt || x.releaseTime || ''),
-                electricpriceId:String(x.electricpriceId || x.id || ''), source:'electrovalenceStandard', raw:x
-              };
-              if (item.electricpriceTitle && item.electricpriceInfo && !seen.has(item.electricpriceInfo)) {
-                seen.add(item.electricpriceInfo); merged.push(item);
-              }
-            }
-          }
-        } catch (e) { errors.push('electrovalenceStandard: '+String(e)); }
-      }
-    }
-  } catch (e) { errors.push('electrovalenceStandard: '+String(e)); }
-
-  // Channel 2: disclosure list (infoPublicNew), where some provinces publish
-  // monthly proxy-purchase prices only.
+  // New P2019 disclosure API (infoPublicNew / infoPublicNewDetails).
   try {
     if (root?.$tools?.apiPost && root?.$api?.infoPublicNew && root?.$api?.infoPublicNewDetails) {
       const orgCode = String(region.orgCode || '');
@@ -162,7 +126,7 @@ async (input) => {
   } catch (e) { errors.push('P2019: '+String(e)); }
 
   if (!merged.length && errors.length) return {error:errors.join(' | '), categories, items:[]};
-  return {category:categories[0] || null, categories, items:merged, source:'merged', errors};
+  return {category:categories[0] || null, categories, items:merged, source:'P2019', errors};
 }
 """
 
@@ -285,11 +249,11 @@ class Scanner:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("单省页面准备超时")
-            page.goto(PAGE_URL, wait_until="domcontentloaded", timeout=max(1, int(remaining * 1000)))
+            page.goto(DISCLOSURE_URL, wait_until="networkidle", timeout=max(1, int(remaining * 1000)))
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("单省页面准备超时")
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(2500)
             self._wait_ready(page, remaining)
 
     @staticmethod
@@ -401,7 +365,9 @@ class Scanner:
                 if current_score > best_score:
                     best = (region, value)
                 if value.get("category") and value.get("items"):
-                    continue
+                    result = self._normalize_result(province, best[0], best[1])
+                    result["errors"] = errors + result.get("errors", [])
+                    return result
             if timed_out:
                 break
         result = self._normalize_result(province, best[0], best[1])
@@ -411,11 +377,14 @@ class Scanner:
     def scan(self, progress=None) -> dict[str, Any]:
         regions = self.regions()
         results: list[dict[str, Any]] = []
+        executable = _resolve_browser_executable(self.settings.browser_executable)
         with sync_playwright() as playwright:
             with tempfile.TemporaryDirectory(prefix="sgcc-playwright-") as profile_dir:
                 launch_options: dict[str, Any] = {
                     "headless": self.settings.headless,
                     "chromium_sandbox": False,
+                    "ignore_https_errors": True,
+                    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
                     "args": [
                         "--disable-blink-features=AutomationControlled",
                         "--disable-dev-shm-usage",
@@ -425,15 +394,16 @@ class Scanner:
                     "locale": "zh-CN",
                     "viewport": {"width": 1600, "height": 1200},
                 }
-                if self.settings.browser_executable:
-                    launch_options["executable_path"] = self.settings.browser_executable
+                if executable:
+                    launch_options["executable_path"] = executable
                 if self.settings.browser_proxy:
                     launch_options["proxy"] = {"server": self.settings.browser_proxy}
                 context = playwright.chromium.launch_persistent_context(profile_dir, **launch_options)
                 try:
                     page = context.pages[0] if context.pages else context.new_page()
                     page.set_default_timeout(self.settings.navigation_timeout_seconds * 1000)
-                    page.goto(PAGE_URL, wait_until="domcontentloaded", timeout=self.settings.navigation_timeout_seconds * 1000)
+                    page.goto(DISCLOSURE_URL, wait_until="networkidle", timeout=self.settings.navigation_timeout_seconds * 1000)
+                    page.wait_for_timeout(2500)
                     self._wait_ready(page)
                     for index, province in enumerate(regions, 1):
                         result = self._scan_province(page, province)
