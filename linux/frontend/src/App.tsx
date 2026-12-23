@@ -116,7 +116,7 @@ function App() {
 
   // The energy page is a focused business view. Keep only the map and the
   // cross-page switcher; the designer chrome belongs to the other workspaces.
-  const standaloneEnergy = sceneScope === 'china' && (window.location.pathname === '/' || window.location.pathname === '/energy')
+  const standaloneEnergy = sceneScope === 'china' && (window.location.pathname === '/' || window.location.pathname === '/energy' || window.location.pathname === '/energy-embed')
   if (standaloneEnergy) {
     return (
       <div data-theme={theme} className="standalone-energy-shell">

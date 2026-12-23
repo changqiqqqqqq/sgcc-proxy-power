@@ -31,6 +31,7 @@ from .auth import AuthStore, SESSION_COOKIE, SESSION_MAX_AGE, render_captcha_svg
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 LEGACY_WEB_FILE = PROJECT_DIR / "web" / "legacy.html"
 GREEN_WEB_FILE = PROJECT_DIR / "web" / "green.html"
+ENERGY_WEB_FILE = PROJECT_DIR / "web" / "energy.html"
 AUTH_WEB_FILE = PROJECT_DIR / "web" / "auth.html"
 WEB_DIST = PROJECT_DIR / "web" / "dist"
 WEB_DATA = WEB_DIST / "data"
@@ -241,12 +242,37 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
     if HELI_WEB_DIR.is_dir():
         app.mount("/heli", StaticFiles(directory=HELI_WEB_DIR), name="heli-assets")
 
+    def _render_energy_embed() -> HTMLResponse:
+        frontend_index = WEB_DIST / "index.html"
+        if not frontend_index.is_file():
+            raise HTTPException(status_code=404, detail="能源地图页面缺失")
+        html = frontend_index.read_text(encoding="utf-8")
+        embed_patch = """<style>
+.standalone-energy-nav{display:none!important}
+.standalone-energy-shell,.standalone-energy-main,.standalone-energy-map{height:100vh!important;min-height:100vh!important}
+</style>
+<script>
+window.addEventListener('message',function(e){
+  if(e.origin!==window.location.origin||!e.data||e.data.type!=='heli-theme')return;
+  var want=e.data.theme==='light'?'light':'dark';
+  localStorage.setItem('compute-power-visual-theme',want);
+  var shell=document.querySelector('.standalone-energy-shell');
+  var btn=document.querySelector('.standalone-energy-theme');
+  if(shell&&btn&&shell.getAttribute('data-theme')!==want){btn.click();}
+});
+</script></head>"""
+        return HTMLResponse(html.replace("</head>", embed_patch, 1))
+
     @app.get("/", response_class=HTMLResponse)
     @app.get("/energy", response_class=HTMLResponse)
     def index(request: Request):
         denied = guard_page(request)
         if denied:
             return denied
+        if request.query_params.get("embed") == "1":
+            return _render_energy_embed()
+        if ENERGY_WEB_FILE.is_file():
+            return HTMLResponse(ENERGY_WEB_FILE.read_text(encoding="utf-8"))
         frontend_index = WEB_DIST / "index.html"
         if frontend_index.is_file():
             return HTMLResponse(frontend_index.read_text(encoding="utf-8"))

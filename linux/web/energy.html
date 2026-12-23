@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="/heli/heali-energy-logo.png" />
+  <title>河狸数能 · 全国电价地图</title>
+  <link rel="stylesheet" href="/heli/vendor/reset.css" />
+  <link rel="stylesheet" href="/heli/styles.css" />
+  <style>
+    .energy-content {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      max-width: none !important;
+      padding: 14px 18px 16px !important;
+    }
+    .energy-frame-card {
+      flex: 1;
+      min-height: 0;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #292E46;
+      background: #0A0E1C;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+    }
+    :root[data-theme="light"] .energy-frame-card {
+      border-color: #DCE5E6;
+      background: #FFFFFF;
+      box-shadow: 0 8px 24px rgba(44, 68, 74, 0.06);
+    }
+    .energy-frame {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="/heli/vendor/react.production.min.js"></script>
+  <script src="/heli/vendor/react-dom.production.min.js"></script>
+  <script src="/heli/vendor/dayjs.min.js"></script>
+  <script src="/heli/vendor/antd.min.js"></script>
+  <script src="/heli/vendor/icons.min.js"></script>
+  <script src="/heli/vendor/babel.min.js"></script>
+  <script src="/heli/theme.js"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+    const { ConfigProvider, App: AntApp, Layout, Menu, Typography, Space, Button, Segmented } = antd;
+    const Icons = window.icons || {};
+    const {
+      FileTextOutlined, DollarOutlined, SafetyCertificateOutlined, GlobalOutlined,
+      SunOutlined, MoonOutlined, FullscreenOutlined
+    } = Icons;
+    const { loadInitialTheme, persistTheme, getAppTheme } = window.HeliShared;
+
+    function EnergyMapApp() {
+      const [themeMode, setThemeMode] = useState(loadInitialTheme);
+      const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1100);
+      const iframeRef = useRef(null);
+
+      const syncIframeTheme = (mode) => {
+        try {
+          if (iframeRef.current && iframeRef.current.contentWindow) {
+            iframeRef.current.contentWindow.postMessage({ type: 'heli-theme', theme: mode }, window.location.origin);
+          }
+        } catch (_) {}
+      };
+
+      useEffect(() => {
+        persistTheme(themeMode);
+        syncIframeTheme(themeMode);
+      }, [themeMode]);
+
+      const handleMenuClick = ({ key }) => {
+        if (key === 'catalog') window.location.href = '/catalog';
+        else if (key === 'prices') window.location.href = '/catalog#prices';
+        else if (key === 'green') window.location.href = '/green';
+      };
+
+      return (
+        <ConfigProvider theme={getAppTheme(themeMode)}>
+          <AntApp>
+            <Layout className="heli-layout">
+              <Layout.Sider
+                className="heli-sider"
+                width={216}
+                collapsible
+                collapsed={collapsed}
+                onCollapse={setCollapsed}
+                theme={themeMode === 'dark' ? 'dark' : 'light'}
+              >
+                <div className="heli-brand" onClick={() => { window.location.href = '/catalog'; }}>
+                  <img src="/heli/heali-energy-logo.png" alt="河狸数能" />
+                  {!collapsed && (
+                    <div className="heli-brand-text">
+                      <h1>河狸数能</h1>
+                      <span>95598 代理购电资料中心</span>
+                    </div>
+                  )}
+                </div>
+                <Menu
+                  mode="inline"
+                  theme={themeMode === 'dark' ? 'dark' : 'light'}
+                  selectedKeys={['map']}
+                  onClick={handleMenuClick}
+                  items={[
+                    { key: 'catalog', icon: <FileTextOutlined />, label: '代理购电资料' },
+                    { key: 'prices', icon: <DollarOutlined />, label: '购电价格数据' },
+                    { key: 'green', icon: <SafetyCertificateOutlined />, label: '绿证绿电' },
+                    { key: 'map', icon: <GlobalOutlined />, label: '全国电价地图' },
+                  ]}
+                />
+              </Layout.Sider>
+
+              <Layout className="app-content-wrap" style={{ marginInlineStart: collapsed ? 80 : 216 }}>
+                <main className="app-content energy-content">
+                  <div className="workspace-topbar" style={{ marginBottom: 12 }}>
+                    <Typography.Title level={2} className="workspace-page-title">全国电价地图</Typography.Title>
+                    <Space wrap>
+                      <Segmented
+                        value={themeMode}
+                        onChange={setThemeMode}
+                        options={[
+                          { value: 'light', label: '亮色', icon: <SunOutlined /> },
+                          { value: 'dark', label: '暗色', icon: <MoonOutlined /> },
+                        ]}
+                      />
+                      <Button icon={<DollarOutlined />} onClick={() => { window.location.href = '/catalog#prices'; }}>
+                        查看电价表
+                      </Button>
+                      <Button type="primary" icon={<FileTextOutlined />} onClick={() => { window.location.href = '/catalog'; }}>
+                        代理购电资料
+                      </Button>
+                    </Space>
+                  </div>
+
+                  <div className="energy-frame-card">
+                    <iframe
+                      ref={iframeRef}
+                      className="energy-frame"
+                      src="/energy?embed=1"
+                      title="全球能源网与全国电价地图"
+                      onLoad={() => syncIframeTheme(themeMode)}
+                    />
+                  </div>
+                </main>
+              </Layout>
+            </Layout>
+          </AntApp>
+        </ConfigProvider>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<EnergyMapApp />);
+  </script>
+</body>
+</html>
