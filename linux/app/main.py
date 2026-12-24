@@ -195,6 +195,10 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
 
     @app.middleware("http")
     async def authorize(request: Request, call_next):
+        raw_path = request.scope["path"]
+        used_prefix = raw_path == "/proxy-power" or raw_path.startswith("/proxy-power/")
+        if used_prefix:
+            request.scope["path"] = "/" + raw_path[len("/proxy-power"):].lstrip("/")
         path = request.scope["path"]
         address = request.client.host if request.client else ""
         cookie = request.headers.get("cookie", "")
@@ -204,7 +208,12 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
             except Failure as exc:
                 return JSONResponse({"error": str(exc)}, status_code=exc.status)
         if path in public:
-            return await call_next(request)
+            response = await call_next(request)
+            if used_prefix:
+                loc = response.headers.get("location", "")
+                if loc.startswith("/") and not loc.startswith("/proxy-power/"):
+                    response.headers["location"] = "/proxy-power" + loc
+            return response
         if path.startswith(ROOT) or path in auth_routes:
             action = auth_routes.get(path, path.rsplit("/",1)[1])
             if request.method != "POST" and not (path=="/api/auth/me" and request.method=="GET"):

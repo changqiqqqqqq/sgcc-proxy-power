@@ -222,7 +222,7 @@ input::placeholder { color:#96959b; }
 </head>
 <body class="account-layout">
 <header><div class="frame bar">
-  <a class="brand" href="/login"><img src="/heli/heali-energy-logo.png" width="42" height="42" alt="">
+  <a class="brand" href="login"><img src="heli/heali-energy-logo.png" width="42" height="42" alt="">
     <span><strong>河狸数能</strong><small>95598 代理购电资料中心</small></span>
   </a>
   <nav aria-label="账号导航"><button id="themeToggle" type="button">暗色</button><button id="switch" type="button">注册</button></nav>
@@ -236,7 +236,7 @@ input::placeholder { color:#96959b; }
       <div class="auth-spark auth-spark-large"></div><div class="auth-spark auth-spark-small"></div>
       <div class="auth-star auth-star-large"></div><div class="auth-star auth-star-small"></div>
       <div class="auth-shadow"></div>
-      <div class="auth-mascot"><img src="/heli/heali-energy-logo.png" alt="" width="1254" height="1254"></div>
+      <div class="auth-mascot"><img src="heli/heali-energy-logo.png" alt="" width="1254" height="1254"></div>
     </div>
   </div>
   <div class="auth-panel"><div class="auth-panel-inner">
@@ -283,10 +283,11 @@ input::placeholder { color:#96959b; }
 </section>
 </main>
 <footer class="frame">河狸数能 · 95598 代理购电资料中心</footer>
-<script src="/heli/theme.js"></script>
+<script src="heli/theme.js"></script>
 <script>
 const $=s=>document.querySelector(s);
-const { loadInitialTheme, persistTheme } = window.HeliShared;
+const base=location.pathname.startsWith('/proxy-power/')?'/proxy-power':'';
+const { loadInitialTheme, persistTheme } = window.HeliShared || { loadInitialTheme: () => 'light', persistTheme: () => {} };
 function applyTheme(t){document.documentElement.dataset.theme=t;$('#themeToggle').textContent=t==='dark'?'亮色':'暗色';}
 applyTheme(loadInitialTheme());
 $('#themeToggle').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';persistTheme(t);applyTheme(t);});
@@ -296,7 +297,7 @@ async function refreshCaptcha(){
   captchaId='';
   const box=$('#captchaImg');box.className='captcha-img loading';box.textContent='加载中…';
   try{
-    const r=await fetch('/api/auth/captcha');
+    const r=await fetch(base+'/api/auth/captcha');
     if(!r.ok)throw new Error('HTTP '+r.status);
     const j=await r.json();
     captchaId=j.captcha_id;box.className='captcha-img';box.innerHTML=j.svg;
@@ -351,7 +352,7 @@ $('#sendCode').addEventListener('click',async()=>{
   if(!account){show('error','请先输入邮箱或手机号');$('#account').focus();return;}
   const btn=$('#sendCode');btn.disabled=true;btn.textContent='发送中…';
   try{
-    const r=await fetch('/api/auth/send-code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account})});
+    const r=await fetch(base+'/api/auth/send-code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account})});
     const j=await r.json();
     if(!r.ok)throw Error(j.detail||'发送失败');
     show('ok',j.message || (account.includes('@')?'请查看邮箱':'请查看短信'));
@@ -368,14 +369,13 @@ $('#form').addEventListener('submit',async e=>{
   try{
     const body={account,password,captcha,captcha_id:captchaId};
     if(mode==='register')body.code=$('#code').value.trim();
-    const r=await fetch('/api/auth/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const r=await fetch(base+'/api/auth/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json();
     if(!r.ok)throw Error(j.detail||'操作失败');
     show('ok',mode==='login'?'登录成功，正在跳转…':'注册成功，正在进入工作台…');
     if(j.pending){show('ok',j.message);refreshCaptcha();$('#captcha').value='';return;}
     const target=new URLSearchParams(location.search).get('next');
     const dest=['/','/energy','/green','/catalog','/legacy','/account-center'].includes(target)?target:'/catalog';
-    const base=location.pathname.startsWith('/proxy-power/')?'/proxy-power':'';
     setTimeout(()=>location.replace(base+dest),400);
   }catch(err){
     show('error',err.message);refreshCaptcha();$('#captcha').value='';
