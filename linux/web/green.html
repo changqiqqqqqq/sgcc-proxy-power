@@ -3,21 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" href="/heli/heali-energy-logo.png" />
+  <link rel="icon" href="heli/heali-energy-logo.png" />
   <title>河狸数能 · 绿证绿电</title>
-  <link rel="stylesheet" href="/heli/vendor/reset.css" />
-  <link rel="stylesheet" href="/heli/styles.css" />
+  <link rel="stylesheet" href="heli/vendor/reset.css" />
+  <link rel="stylesheet" href="heli/styles.css" />
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="/heli/vendor/react.production.min.js"></script>
-  <script src="/heli/vendor/react-dom.production.min.js"></script>
-  <script src="/heli/vendor/dayjs.min.js"></script>
-  <script src="/heli/vendor/antd.min.js"></script>
-  <script src="/heli/vendor/icons.min.js"></script>
-  <script src="/heli/vendor/babel.min.js"></script>
-  <script src="/heli/theme.js"></script>
+  <script src="heli/vendor/react.production.min.js"></script>
+  <script src="heli/vendor/react-dom.production.min.js"></script>
+  <script src="heli/vendor/dayjs.min.js"></script>
+  <script src="heli/vendor/antd.min.js"></script>
+  <script src="heli/vendor/icons.min.js"></script>
+  <script src="heli/vendor/babel.min.js"></script>
+  <script src="heli/theme.js"></script>
 
   <script type="text/babel">
     const { useState, useEffect, useCallback } = React;
@@ -179,7 +179,7 @@
                 theme={themeMode === 'dark' ? 'dark' : 'light'}
               >
                 <div className="heli-brand" onClick={() => { window.location.href = '/catalog'; }}>
-                  <img src="/heli/heali-energy-logo.png" alt="河狸数能" />
+                  <img src="heli/heali-energy-logo.png" alt="河狸数能" />
                   {!collapsed && (
                     <div className="heli-brand-text">
                       <h1>河狸数能</h1>
@@ -219,7 +219,7 @@
                           { value: 'dark', label: '暗色', icon: <MoonOutlined /> },
                         ]}
                       />
-                      <Button icon={<KeyOutlined />} href="/account-center">
+                      <Button icon={<KeyOutlined />} href="account-center">
                         账号中心
                       </Button>
                       <Button icon={<SyncOutlined />} loading={refreshing} onClick={handleRefresh}>
