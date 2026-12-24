@@ -157,9 +157,9 @@
       };
 
       const handleMenuClick = ({ key }) => {
-        if (key === 'catalog') window.location.href = '/catalog';
-        else if (key === 'prices') window.location.href = '/catalog#prices';
-        else if (key === 'map') window.location.href = '/energy';
+        if (key === 'catalog') window.location.href = 'catalog';
+        else if (key === 'prices') window.location.href = 'catalog#prices';
+        else if (key === 'map') window.location.href = 'energy';
       };
 
       const overviewEntries = Object.entries(summary.summary || {})
@@ -178,7 +178,7 @@
                 onCollapse={setCollapsed}
                 theme={themeMode === 'dark' ? 'dark' : 'light'}
               >
-                <div className="heli-brand" onClick={() => { window.location.href = '/catalog'; }}>
+                <div className="heli-brand" onClick={() => { window.location.href = 'catalog'; }}>
                   <img src="heli/heali-energy-logo.png" alt="河狸数能" />
                   {!collapsed && (
                     <div className="heli-brand-text">

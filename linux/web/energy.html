@@ -77,9 +77,9 @@
       }, [themeMode]);
 
       const handleMenuClick = ({ key }) => {
-        if (key === 'catalog') window.location.href = '/catalog';
-        else if (key === 'prices') window.location.href = '/catalog#prices';
-        else if (key === 'green') window.location.href = '/green';
+        if (key === 'catalog') window.location.href = 'catalog';
+        else if (key === 'prices') window.location.href = 'catalog#prices';
+        else if (key === 'green') window.location.href = 'green';
       };
 
       return (
@@ -94,7 +94,7 @@
                 onCollapse={setCollapsed}
                 theme={themeMode === 'dark' ? 'dark' : 'light'}
               >
-                <div className="heli-brand" onClick={() => { window.location.href = '/catalog'; }}>
+                <div className="heli-brand" onClick={() => { window.location.href = 'catalog'; }}>
                   <img src="heli/heali-energy-logo.png" alt="河狸数能" />
                   {!collapsed && (
                     <div className="heli-brand-text">
@@ -131,10 +131,10 @@
                         ]}
                       />
                       <Button href="account-center">账号中心</Button>
-                      <Button icon={<DollarOutlined />} onClick={() => { window.location.href = '/catalog#prices'; }}>
+                      <Button icon={<DollarOutlined />} onClick={() => { window.location.href = 'catalog#prices'; }}>
                         查看电价表
                       </Button>
-                      <Button type="primary" icon={<FileTextOutlined />} onClick={() => { window.location.href = '/catalog'; }}>
+                      <Button type="primary" icon={<FileTextOutlined />} onClick={() => { window.location.href = 'catalog'; }}>
                         代理购电资料
                       </Button>
                     </Space>

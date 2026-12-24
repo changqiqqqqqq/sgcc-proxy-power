@@ -507,15 +507,15 @@
 
       const handleMenuClick = ({ key }) => {
         if (key === 'green') {
-          window.location.href = '/green';
+          window.location.href = 'green';
           return;
         }
         if (key === 'map') {
-          window.location.href = '/energy';
+          window.location.href = 'energy';
           return;
         }
         setActiveNav(key);
-        window.history.replaceState(null, '', key === 'prices' ? '/catalog#prices' : '/catalog');
+        window.history.replaceState(null, '', key === 'prices' ? 'catalog#prices' : 'catalog');
       };
 
       const provinceColumns = [
