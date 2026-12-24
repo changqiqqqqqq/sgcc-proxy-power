@@ -26,8 +26,6 @@
   async function apiFetch(path, options) {
     const opt = Object.assign({}, options || {});
     const headers = Object.assign({}, opt.headers || {});
-    const token = getAdminToken();
-    if (token) headers['X-Admin-Token'] = token;
     const response = await fetch(path, Object.assign({}, opt, { headers }));
     const payload = await response.json().catch(function () {
       return { ok: false, message: '服务器返回无效数据' };

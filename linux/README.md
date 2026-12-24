@@ -4,6 +4,10 @@
 国家电网 P2019“执行的电价和收费标准”公告及南方电网五省“电价及收费标准”目录，提供网页管理界面，并把目录、状态和附件保存在持久卷。
 服务器本身不需要桌面环境。
 
+## 单仓库调试
+
+推荐从仓库根目录运行 `python dev.py --admin admin@example.test`，再次启动只需 `python dev.py`。独立认证包已包含在 linux/auth-dist。Docker 模式从 linux 执行 `docker compose up -d --build`，确保挂载目录 data 可由配置的 UID/GID 写入。首次使用本地 SQLite，在容器启动后执行 `docker compose exec sgcc-proxy-power python -m heli_auth bootstrap proxy_power /data/auth.db --email admin@example.test` 并交互设密。已有管理员不要重复初始化。共享模式按 AUTH.md 单独配置。
+
 ## 全球能源网前端
 
 根路径 `/` 和 `/energy` 提供聚焦版全球能源网 React 工作台，只保留地图业务区和业务切换栏；代理购电页保留在 `/catalog`（同 `/legacy`），使用原来的浅色资料目录风格。两页通过顶部的业务切换入口互相跳转。前端构建由 Dockerfile 的 Node 多阶段完成，价格地图优先读取 `/api/prices/map-data`，服务不可用时回退到前端随包快照。

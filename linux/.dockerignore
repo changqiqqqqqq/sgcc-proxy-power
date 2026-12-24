@@ -12,3 +12,6 @@ tests/
 frontend/node_modules/
 frontend/dist/
 web/dist/
+.dev-data/
+.auth-venv/
+.dev-env/

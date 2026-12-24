@@ -152,12 +152,10 @@
       const [exporting, setExporting] = useState(false);
       const [parsing, setParsing] = useState(false);
 
-      // 弹窗：定时设置 & 操作令牌
+      // 弹窗：定时设置 & 账号中心
       const [scheduleOpen, setScheduleOpen] = useState(false);
       const [scheduleForm] = Form.useForm();
       const [scheduleModeWatch, setScheduleModeWatch] = useState('daily');
-      const [tokenOpen, setTokenOpen] = useState(false);
-      const [tokenDraft, setTokenDraft] = useState(getAdminToken);
 
       // 购电价格数据状态
       const [priceSummary, setPriceSummary] = useState({ regions: [], months: [], voltages: [], row_count: 0 });
@@ -381,8 +379,6 @@
           }
           message.loading({ content: '正在打包 ZIP…', key: 'exportZip', duration: 0 });
           const headers = { 'Content-Type': 'application/json' };
-          const token = getAdminToken();
-          if (token) headers['X-Admin-Token'] = token;
           const resp = await fetch('/api/export', {
             method: 'POST',
             headers,
@@ -489,8 +485,6 @@
         if (priceVoltage) params.set('voltage', priceVoltage);
         try {
           const headers = {};
-          const token = getAdminToken();
-          if (token) headers['X-Admin-Token'] = token;
           const resp = await fetch('/api/prices/export?' + params.toString(), { headers });
           if (!resp.ok) {
             const errData = await resp.json().catch(() => ({}));
@@ -801,9 +795,9 @@
                       </Button>
                       <Button
                         icon={<KeyOutlined />}
-                        onClick={() => { setTokenDraft(getAdminToken()); setTokenOpen(true); }}
+                        href="/account-center"
                       >
-                        操作令牌
+                        账号中心
                       </Button>
                     </Space>
                   </div>
@@ -1198,28 +1192,8 @@
               </Form>
             </Modal>
 
-            {/* 操作令牌弹窗 */}
-            <Modal
-              title="操作令牌设置"
-              open={tokenOpen}
-              onCancel={() => setTokenOpen(false)}
-              onOk={() => {
-                setAdminToken(tokenDraft);
-                setTokenOpen(false);
-                message.success('操作令牌已更新');
-              }}
-              okText="保存"
-              cancelText="取消"
-            >
-              <Typography.Paragraph type="secondary">
-                若服务端未配置 <code>SGCC_ADMIN_TOKEN</code>，留空即可；配置后用于执行扫描、下载、解析与定时设置。
-              </Typography.Paragraph>
-              <Input.Password
-                value={tokenDraft}
-                onChange={e => setTokenDraft(e.target.value)}
-                placeholder="输入管理操作令牌（未配置时留空）"
-              />
-            </Modal>
+            {/* 账号中心弹窗 */}
+
           </AntApp>
         </ConfigProvider>
       );

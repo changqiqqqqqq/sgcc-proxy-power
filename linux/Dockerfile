@@ -2,8 +2,8 @@
 
 FROM node:22-bookworm-slim AS frontend-build
 WORKDIR /frontend
-COPY frontend/package.json frontend/package-lock.json frontend/
-RUN npm install --ignore-scripts --no-package-lock
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts
 COPY frontend/ .
 RUN npm run build
 
@@ -18,6 +18,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt /app/requirements.txt
+COPY auth-dist/ /app/auth-dist/
 
 # Playwright installs Chromium together with the Linux libraries and fonts it
 # needs. Keeping the Playwright package and browser installation in one layer

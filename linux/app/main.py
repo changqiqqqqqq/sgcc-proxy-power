@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hmac
 import inspect
 import json
 import logging
@@ -14,7 +13,7 @@ from typing import Any
 from urllib.parse import quote
 
 import uvicorn
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -25,7 +24,15 @@ from .config import Settings
 from .scheduler import ScheduleController
 from .service import AppService
 from .green import GreenCollector, GreenStore, export_workbook
-from .auth import AuthStore, SESSION_COOKIE, SESSION_MAX_AGE, render_captcha_svg
+from .auth import SCHEMA, AuthStore, render_captcha_svg, send_sms_code, send_email_code
+from contextlib import closing
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from heli_auth.http import Gateway, PAGE, ROOT, check_origin
+from heli_auth import Failure
+from heli_auth.core import send_mail
+import secrets
+import sqlite3
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
@@ -107,9 +114,17 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         on_change=schedule_changed,
     )
     green_store = GreenStore(settings.data_dir / "green.db")
-    auth_secret = os.getenv("SGCC_AUTH_SECRET") or settings.admin_token or "sgcc-local-dev-secret"
-    auth_store = AuthStore(settings.data_dir / "auth.db", auth_secret)
-    auth_enabled = os.getenv("SGCC_AUTH_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+    business = settings.data_dir / "auth.db"
+    with closing(sqlite3.connect(business)) as connection:
+        connection.executescript(SCHEMA)
+    gateway = Gateway("proxy_power", business)
+    def deliver(account, code):
+        if "@" in account and os.getenv("AUTH_SMTP_HOST"):
+            return send_mail(account, code)
+        sent = send_email_code(account, code) if "@" in account else send_sms_code(account, code)
+        if not sent:
+            raise Failure(503, "验证通道不可用，请联系管理员")
+    gateway.auth.deliver = deliver
     green_collector = GreenCollector(
         green_store,
         settings.green_legacy_base,
@@ -134,7 +149,6 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         schedule.stop()
         green_schedule.stop()
         green_store.close()
-        auth_store.close()
 
     app = FastAPI(title="95598 代理购电资料服务", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -146,94 +160,89 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
     # callers; start() is idempotent and lifespan will stop it on shutdown.
     green_schedule.start()
 
-    def require_admin(x_admin_token: str = Header(default="")) -> None:
-        if settings.admin_token and not hmac.compare_digest(x_admin_token, settings.admin_token):
-            raise HTTPException(status_code=401, detail="管理令牌错误")
+    @app.get("/login")
+    @app.get("/register")
+    def login_page():
+        return HTMLResponse(AUTH_WEB_FILE.read_text("utf8"), headers={"Cache-Control":"no-store"})
 
-    def current_user(request: Request) -> dict[str, Any] | None:
-        token = request.cookies.get(SESSION_COOKIE, "")
-        return auth_store.verify_token(token) if token else None
+    @app.get("/account-center")
+    def account_center():
+        return HTMLResponse(PAGE.read_text("utf8"), headers={"Cache-Control":"no-store"})
 
-    def guard_page(request: Request) -> RedirectResponse | None:
-        if not auth_enabled:
-            return None
-        if auth_store.user_count() == 0:
-            return None  # 首次使用放行，方便注册首个账号
-        if current_user(request) is None:
-            return RedirectResponse(url=f"/login?next={request.url.path}", status_code=303)
-        return None
-
-    @app.get("/login", response_class=HTMLResponse)
-    def login_page(request: Request):
-        if current_user(request):
-            return RedirectResponse(url="/energy", status_code=303)
-        if not AUTH_WEB_FILE.is_file():
-            raise HTTPException(status_code=500, detail="登录页面缺失")
-        return HTMLResponse(AUTH_WEB_FILE.read_text(encoding="utf-8"))
-
-    @app.get("/register", response_class=HTMLResponse)
-    def register_page(request: Request):
-        if current_user(request):
-            return RedirectResponse(url="/energy", status_code=303)
-        return RedirectResponse(url="/login?mode=register", status_code=303)
+    captcha_secret = secrets.token_hex(32)
 
     @app.get("/api/auth/captcha")
-    def auth_captcha():
-        captcha_id, code = auth_store.create_captcha()
-        return {"captcha_id": captcha_id, "svg": render_captcha_svg(code)}
+    def captcha():
+        with closing(AuthStore(business,captcha_secret)) as store:
+            identifier, code = store.create_captcha()
+        return JSONResponse({"captcha_id":identifier,"svg":render_captcha_svg(code)},
+                            headers={"Cache-Control":"no-store"})
 
-    def _check_captcha(payload: dict[str, Any]) -> None:
-        if not auth_store.verify_captcha(str(payload.get("captcha_id", "")), str(payload.get("captcha", ""))):
-            raise HTTPException(status_code=400, detail="验证码错误或已过期")
+    def authenticate(action, body, cookie, address):
+        if action in ("login","register"):
+            with closing(AuthStore(business,captcha_secret)) as store:
+                if not store.verify_captcha(str(body.get("captcha_id","")),str(body.get("captcha",""))):
+                    return 400, {"error":"图形验证码错误或已过期"}, None
+        if "account" in body:
+            body["email"] = body["account"]
+        return gateway.request(action,body,cookie,address)
 
-    def _set_session(response: Response, user: dict[str, Any]) -> None:
-        response.set_cookie(SESSION_COOKIE, auth_store.issue_token(user), max_age=SESSION_MAX_AGE, httponly=True, samesite="lax")
+    public = {"/login","/register","/api/health","/api/auth/captcha","/heli/theme.js",
+              "/heli/heali-energy-logo.png","/favicon.ico"}
+    auth_routes = {"/api/auth/"+op:op for op in ("login","register","logout","me")}
+    auth_routes["/api/auth/send-code"] = "code"
+    pages = {"/","/energy","/legacy","/catalog","/green","/account-center"}
 
-    @app.post("/api/auth/send-code")
-    def auth_send_code(payload: dict[str, Any] = Body(default_factory=dict)):
-        try:
-            result = auth_store.send_register_code(str(payload.get("account", "")))
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        message = "验证码已发送，请查收" if result["sent"] else "发送通道未配置，验证码已在界面显示（开发模式）"
-        return {"ok": True, "sent": result["sent"], "account_type": result["account_type"], "dev_code": result.get("dev_code"), "message": message}
-
-    @app.post("/api/auth/register")
-    def auth_register(payload: dict[str, Any] = Body(default_factory=dict)):
-        _check_captcha(payload)
-        account = str(payload.get("account", "")).strip()
-        if not auth_store.verify_register_code(account, str(payload.get("code", ""))):
-            raise HTTPException(status_code=400, detail="注册验证码错误或已过期")
-        try:
-            user = auth_store.create_user(account, str(payload.get("password", "")))
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        from fastapi.responses import JSONResponse
-        response = JSONResponse({"ok": True, "user": {"account": user["account"], "account_type": user["account_type"]}})
-        _set_session(response, user)
-        return response
-
-    @app.post("/api/auth/login")
-    def auth_login(payload: dict[str, Any] = Body(default_factory=dict)):
-        _check_captcha(payload)
-        user = auth_store.authenticate(str(payload.get("account", "")), str(payload.get("password", "")))
+    @app.middleware("http")
+    async def authorize(request: Request, call_next):
+        path = request.scope["path"]
+        address = request.client.host if request.client else ""
+        cookie = request.headers.get("cookie", "")
+        if request.method not in ("GET", "HEAD"):
+            try:
+                check_origin(request.headers)
+            except Failure as exc:
+                return JSONResponse({"error": str(exc)}, status_code=exc.status)
+        if path in public:
+            return await call_next(request)
+        if path.startswith(ROOT) or path in auth_routes:
+            action = auth_routes.get(path, path.rsplit("/",1)[1])
+            if request.method != "POST" and not (path=="/api/auth/me" and request.method=="GET"):
+                return JSONResponse({"error":"请使用 POST"}, status_code=405)
+            try:
+                raw = await request.body()
+                if len(raw)>16384:
+                    raise ValueError
+                body = json.loads(raw or b"{}")
+                if not isinstance(body,dict):
+                    raise ValueError
+            except ValueError:
+                return JSONResponse({"error":"请求无效"}, status_code=400)
+            status, value, header = await run_in_threadpool(authenticate,action,body,cookie,address)
+            if status != 200:
+                value["detail"] = value["error"]
+            if path == "/api/auth/me":
+                value.update(auth_enabled=True,needs_setup=False)
+            response = JSONResponse(value,status_code=status,headers={"Cache-Control":"no-store"})
+            if header:
+                response.headers["Set-Cookie"] = header
+            return response
+        status, result, _ = await run_in_threadpool(gateway.request,"me",{},cookie,address)
+        if status != 200:
+            return JSONResponse(result,status_code=status)
+        user = result["user"]
         if not user:
-            raise HTTPException(status_code=401, detail="账号或密码错误")
-        from fastapi.responses import JSONResponse
-        response = JSONResponse({"ok": True, "user": {"account": user["account"], "account_type": user["account_type"]}})
-        _set_session(response, user)
+            if path in pages:
+                return RedirectResponse("/login?next="+quote(path,safe="/"),status_code=303)
+            return JSONResponse({"detail":"请登录并申请访问"},status_code=401)
+        request.state.principal = user
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "private, no-store"
         return response
 
-    @app.post("/api/auth/logout")
-    def auth_logout():
-        from fastapi.responses import JSONResponse
-        response = JSONResponse({"ok": True})
-        response.delete_cookie(SESSION_COOKIE)
-        return response
-
-    @app.get("/api/auth/me")
-    def auth_me(request: Request):
-        return {"ok": True, "user": current_user(request), "auth_enabled": auth_enabled, "needs_setup": auth_store.user_count() == 0}
+    def require_admin(request: Request) -> None:
+        if not request.state.principal["admin"]:
+            raise HTTPException(status_code=403, detail="需要资料中心管理员权限")
 
     if WEB_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="frontend-assets")
@@ -257,9 +266,6 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     @app.get("/energy", response_class=HTMLResponse)
     def index(request: Request):
-        denied = guard_page(request)
-        if denied:
-            return denied
         if request.query_params.get("embed") == "1":
             return _render_energy_embed()
         if ENERGY_WEB_FILE.is_file():
@@ -274,18 +280,12 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
     @app.get("/legacy", response_class=HTMLResponse)
     @app.get("/catalog", response_class=HTMLResponse)
     def legacy_index(request: Request):
-        denied = guard_page(request)
-        if denied:
-            return denied
         if not LEGACY_WEB_FILE.is_file():
             raise HTTPException(status_code=404, detail="兼容管理页面缺失")
         return HTMLResponse(LEGACY_WEB_FILE.read_text(encoding="utf-8"))
 
     @app.get("/green", response_class=HTMLResponse)
     def green_index(request: Request):
-        denied = guard_page(request)
-        if denied:
-            return denied
         if not GREEN_WEB_FILE.is_file():
             raise HTTPException(status_code=500, detail="绿证绿电页面缺失")
         return HTMLResponse(GREEN_WEB_FILE.read_text(encoding="utf-8"))
@@ -403,7 +403,7 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
             raise HTTPException(status_code=501, detail="当前服务未启用批量下载")
         return await _invoke(lambda: method(item_ids))
 
-    @app.post("/api/export", dependencies=[Depends(require_admin)])
+    @app.post("/api/export")
     def export_selected(payload: dict[str, Any] = Body(default_factory=dict)):
         item_ids = {str(value) for value in payload.get("item_ids", []) if str(value)} if isinstance(payload.get("item_ids"), list) else set()
         if not item_ids:

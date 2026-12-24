@@ -8,4 +8,8 @@ data/*
 !data/downloads/
 !data/downloads/.gitkeep
 *.zip
-
+/auth-dist/*
+!/auth-dist/heli_auth-*-py3-none-any.whl
+/.auth-venv/
+/.dev-data/
+/.dev-env/

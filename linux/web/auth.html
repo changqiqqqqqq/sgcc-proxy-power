@@ -3,75 +3,297 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · 能源工作台</title>
 <style>
-:root{font-family:"Microsoft YaHei","Segoe UI",Arial,sans-serif;--brand:#2dd4bf;--brand-dark:#14b8a6;--border:rgba(173,192,210,.15);--muted:#83909d;--bg:#0e151b;--ink:#e5eaf0;--card:#141c23;--surface:#182128;--input:#0c1217;--link:#5eead4;color-scheme:dark}
-[data-theme="light"]{--brand:#0e9f8a;--brand-dark:#0b8574;--border:#dce4e1;--muted:#64748b;--bg:#f4f7f6;--ink:#1f2937;--card:#ffffff;--surface:#f6faf9;--input:#ffffff;--link:#0d7d6c;color-scheme:light}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);display:flex;flex-direction:column}
-.topbar{display:flex;justify-content:flex-end;padding:14px 18px 0}
-.theme-btn{border:1px solid var(--border);background:transparent;color:var(--muted);border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer;transition:color .15s,background .15s}
-.theme-btn:hover{color:var(--ink);background:var(--surface)}
-main{flex:1;display:grid;place-items:center;padding:20px 16px 40px}
-.auth-card{width:min(400px,100%);background:var(--card);border:1px solid var(--border);border-radius:14px;padding:34px 32px 28px;box-shadow:0 16px 44px #0f172a26}
-.logo{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:10px}.logo i{width:12px;height:12px;border-radius:3px;background:var(--brand);box-shadow:0 0 12px #2dd4bf66}
-.logo b{font-size:15px;letter-spacing:.08em}
-h1{margin:10px 0 6px;font-size:26px;font-weight:650;text-align:center}
-.sub{color:var(--muted);font-size:13px;margin-bottom:26px;text-align:center}
-label{display:block;margin:0 0 6px;color:var(--muted);font-size:12px}
-.field{margin-bottom:16px}input{width:100%;border:1px solid var(--border);border-radius:8px;padding:11px 12px;background:var(--input);color:var(--ink);font-size:14px;outline:none;transition:border-color .15s,box-shadow .15s}
-input:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(45,212,191,.12)}
-.captcha-row{display:flex;gap:10px;align-items:stretch}.captcha-row input{flex:1;letter-spacing:.22em;font-size:15px}
-.captcha-img{flex:0 0 132px;height:44px;border:1px solid var(--border);border-radius:8px;background:var(--input);cursor:pointer;display:grid;place-items:center;overflow:hidden;transition:border-color .15s}
-.captcha-img:hover{border-color:var(--brand)}
-.captcha-img svg{display:block}
-.captcha-img.loading,.captcha-img.error{color:var(--muted);font-size:12px}
-.code-btn{flex:0 0 112px;border:1px solid var(--brand);border-radius:8px;background:transparent;color:var(--brand);font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,opacity .15s}
-.code-btn:hover:not(:disabled){background:var(--brand);color:#06231f}
-.code-btn:disabled{opacity:.5;cursor:not-allowed}
-.submit{width:100%;margin-top:8px;border:1px solid var(--brand);border-radius:8px;padding:12px 0;background:var(--brand);color:#06231f;font-size:15px;font-weight:700;cursor:pointer;transition:background .15s,opacity .15s,transform .05s}
-.submit:hover:not(:disabled){background:var(--brand-dark)}
-.submit:active:not(:disabled){transform:translateY(1px)}
-.submit:disabled{opacity:.55;cursor:not-allowed}
-.message{margin-top:16px;padding:11px 13px;border-radius:8px;font-size:13px;line-height:1.5;display:none;text-align:center}
-.message.error{display:block;background:#2b1719;color:#f87171;border:1px solid #b34a4a55}
-[data-theme="light"] .message.error{background:#fef2f2;color:#b91c1c}
-.message.ok{display:block;background:#12271f;color:#34d399;border:1px solid #34d39944}
-[data-theme="light"] .message.ok{background:#effaf3;color:#16803c}
-.foot{margin-top:22px;text-align:center;color:var(--muted);font-size:13px}
-.foot a{color:var(--link);text-decoration:none;cursor:pointer;font-weight:600}
-.foot a:hover{text-decoration:underline}
-.divider{display:flex;align-items:center;gap:12px;margin:22px 0 0;color:var(--muted);font-size:11px}
-.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--border)}
+* { box-sizing:border-box; }
+:root { --ink:#181b27; --muted:#5d616f; --border:#e7e5e4; --brand:#c63f05; --link:#a83d12; --input:white; color-scheme:light; }
+body { margin:0; min-height:100dvh; display:flex; flex-direction:column; color:var(--ink); font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; }
+button,input { font:inherit; color:inherit; }
+button { cursor:pointer; border:0; padding:0; background:none; }
+button:disabled { opacity:.6; cursor:wait; }
+button:focus-visible,a:focus-visible { outline:3px solid var(--brand); outline-offset:3px; }
+.frame { width:min(1160px,calc(100% - 48px)); margin-inline:auto; }
+header { background:#fffdfa9e; border-bottom:1px solid #b3602919; }
+.bar,.brand,nav { display:flex; align-items:center; gap:10px; }
+.bar { justify-content:space-between; height:72px; }
+.brand { color:inherit; text-decoration:none; }
+.brand strong,.brand small { display:block; }
+.brand strong { font-size:18px; line-height:1.2; letter-spacing:.06em; }
+.brand small { margin-top:3px; color:var(--muted); font-size:11px; }
+nav button { border-radius:8px; padding:5px 15px; }
+#themeToggle { color:var(--muted); }
+main { flex:1; display:grid; align-content:center; padding-block:clamp(24px,5vh,48px); }
+footer { padding:17px 0 23px; border-top:1px solid #b3602919; color:var(--muted); font-size:13px; }
+body.account-layout {
+  background:
+    radial-gradient(ellipse at 26% 48%, #ffc49b 0%, #ffdcc1 24%, #fff0e300 55%),
+    radial-gradient(ellipse at 86% 72%, #ffdac1 0%, #fff7ee00 45%),
+    linear-gradient(118deg, #fffcf8, #fff3e8 55%, #fffbf6);
+  isolation: isolate;
+}
+.auth-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: clamp(30px, 6vw, 90px);
+  align-items: center;
+  width: min(1080px, 100%);
+  margin-inline: auto;
+}
+.auth-scene {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+.auth-illustration {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 500px);
+  aspect-ratio: 1;
+}
+.auth-halo {
+  position: absolute;
+  inset: 3%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #fffdf4d6 8%, #fff5e5a8 38%, #fff9ed00 72%);
+}
+.auth-orbit {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid #b9673659;
+}
+.auth-orbit-outer {
+  width: 97%;
+  height: 66%;
+  transform: rotate(-24deg);
+  mask-image: linear-gradient(29deg, #000 10%, transparent 31%, transparent 45%, #000 70%);
+}
+.auth-orbit-inner {
+  width: 80%;
+  height: 83%;
+  transform: rotate(29deg);
+  border-color: #fffaf2de;
+  mask-image: linear-gradient(135deg, #000 12%, transparent 43%, transparent 64%, #000 95%);
+}
+.auth-spark {
+  position: absolute;
+  border-radius: 50%;
+  background: #c96130;
+  box-shadow: 0 0 0 4px #fff8;
+}
+.auth-spark-large { width: 8px; height: 8px; top: 24%; right: 12%; }
+.auth-spark-small { width: 5px; height: 5px; bottom: 22%; left: 11%; }
+.auth-star {
+  position: absolute;
+  aspect-ratio: 1;
+  background: #a94723;
+  opacity: .56;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+.auth-star-large { width: 16px; top: 19%; left: 18%; }
+.auth-star-small { width: 10px; bottom: 21%; right: 15%; opacity: .42; }
+.auth-shadow {
+  position: absolute;
+  bottom: 14%;
+  width: 48%;
+  height: 7%;
+  background: radial-gradient(ellipse, #9f411c47, transparent 70%);
+  animation: auth-shadow 4.6s ease-in-out infinite;
+}
+.auth-mascot {
+  width: 86%;
+  transform-origin: 50% 64%;
+  animation: auth-float 4.6s ease-in-out infinite;
+  mix-blend-mode: multiply;
+}
+.auth-mascot img {
+  width: 100%;
+  height: auto;
+  display: block;
+  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent),
+    linear-gradient(to bottom, transparent, black 5%, black 90%, transparent);
+  mask-composite: intersect;
+}
+@keyframes auth-float {
+  0%, 100% { transform: translateY(0) rotate(-1.8deg); }
+  50% { transform: translateY(-14px) rotate(2.1deg); }
+}
+@keyframes auth-shadow {
+  0%, 100% { transform: scale(1); opacity: .85; }
+  50% { transform: scale(.86); opacity: .46; }
+}
+.auth-panel {
+  min-width: 0;
+  padding: clamp(27px, 3.5vw, 49px);
+  border: 1px solid #fff;
+  border-radius: 18px;
+  background: linear-gradient(154deg, #fffffff0, #fffaf1a6);
+  box-shadow: 0 20px 62px #8e471716, 0 2px 8px #8e471709;
+  backdrop-filter: blur(16px);
+}
+.auth-panel-inner { width: 100%; max-width: 400px; margin-inline: auto; min-width: 0; }
+.auth-heading {
+  margin-bottom: clamp(25px, 2.65vw, 36px);
+  text-align: center;
+}
+.auth-heading h1 {
+  margin: 0;
+  color: #28212a;
+  font-size: clamp(27px, 2.6vw, 36px);
+  font-weight: 630;
+  line-height: 1.22;
+  letter-spacing: .055em;
+}
+.auth-title-brand { color: #a84219; }
+.auth-heading p, .auth-footer, .auth-code-hint { color: var(--muted); }
+.auth-heading p { margin-top: 8px; font-size: 14px; }
+.auth-footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  justify-content: center;
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  font-size: 14px;
+}
+@media (max-width: 760px) {
+  .auth-shell { grid-template-columns: 1fr; gap: 0; max-width: 460px; }
+  .auth-scene { height: clamp(158px, 46vw, 205px); }
+  .auth-illustration { width: clamp(161px, 45vw, 203px); }
+  .auth-panel { padding: 25px clamp(18px, 5vw, 32px) 22px; }
+  .auth-heading { margin-bottom: 21px; }
+  .auth-heading h1 { font-size: clamp(24px, 6.6vw, 30px); }
+  .auth-star-large { width: 11px; }
+  .auth-star-small { width: 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-mascot, .auth-shadow { animation: none; }
+}
+.field { margin-bottom:16px; }
+label { display:block; margin-bottom:7px; font-weight:600; }
+.control,.captcha-row { display:flex; align-items:center; min-width:0; }
+.control { flex:1; gap:8px; padding:0 12px; border:1px solid var(--border); border-radius:8px; background:var(--input); }
+.control:focus-within { border-color:var(--brand); box-shadow:0 0 0 3px #c63f0515; }
+.control svg { flex:none; width:17px; height:17px; stroke:currentColor; stroke-width:1.65; fill:none; color:var(--muted); }
+input { min-width:0; width:100%; height:40px; padding:0; outline:0; border:none; background:transparent; font-size:16px; }
+input::placeholder { color:#96959b; }
+.reveal { display:grid; place-items:center; width:24px; height:38px; }
+.reveal[aria-pressed=true] svg { color:var(--brand); }
+.captcha-row { gap:10px; }
+.captcha-img,.code-btn { flex:none; border:1px solid var(--border); border-radius:8px; height:42px; }
+.captcha-img { display:grid; place-items:center; width:132px; overflow:hidden; background:white; color:#5d616f; }
+.code-btn { padding:0 14px; color:var(--link); font-weight:600; }
+.captcha-img:hover,.code-btn:hover { border-color:var(--brand); }
+.submit,#switch { background:var(--brand); color:white; }
+.submit { width:100%; min-height:44px; margin-top:4px; border-radius:8px; font-size:16px; }
+.submit:hover,#switch:hover { filter:brightness(1.1); }
+.auth-footer button { color:var(--link); font-weight:650; }
+.message { display:none; margin:12px 0 0; padding:10px 12px; border-radius:8px; }
+.message.error { display:block; color:#a42b26; background:#ffebe8; }
+.message.ok { display:block; color:#076455; background:#e4f7ef; }
+[hidden] { display:none!important; }
+[data-theme=dark] { --ink:#f6f2ef; --muted:#b0b5c3; --border:#383e50; --brand:#de5216; --link:#ff9662; --input:#111727; color-scheme:dark; }
+[data-theme=dark] body.account-layout { background:radial-gradient(ellipse at 26% 48%,#533124,transparent 55%),#090f1b; }
+[data-theme=dark] header { background:#111629; border-color:var(--border); }
+[data-theme=dark] .auth-panel { background:#181d2e; border-color:var(--border); box-shadow:none; }
+[data-theme=dark] .auth-heading h1 { color:var(--ink); }
+[data-theme=dark] .auth-title-brand { color:var(--link); }
+[data-theme=dark] .auth-halo { opacity:.15; }
+[data-theme=dark] .auth-mascot { mix-blend-mode:normal; }
+@media(max-width:760px) {
+  .frame { width:calc(100% - 28px); }
+  .bar { height:62px; }
+  .brand,nav { gap:6px; }
+  .brand img { width:36px; height:36px; }
+  .brand strong { font-size:15px; }
+  nav button { padding:5px 9px; }
+  main { padding-block:15px 36px; }
+  .captcha-img { width:min(118px,40%); }
+  .captcha-img svg { width:100%; }
+  .auth-heading h1 { font-size:clamp(21px,6.4vw,28px); }
+  body.register .auth-scene { height:115px; }
+  body.register .auth-illustration { width:120px; }
+}
+@media(max-width:370px) {
+  .brand small { font-size:10px; }
+  .brand img { width:30px; height:30px; }
+  nav button { padding:5px 6px; }
+}
 </style>
 </head>
-<body>
-<div class="topbar"><button id="themeToggle" class="theme-btn" type="button">切换浅色</button></div>
-<main>
-<div class="auth-card">
-  <div class="logo"><i></i><b>能源工作台</b></div>
-  <h1 id="title">欢迎回来</h1>
-  <div class="sub" id="subtitle">登录后使用工作台全部功能</div>
-  <form id="form" autocomplete="off">
-    <div class="field"><label id="accountLabel" for="account">邮箱或手机号</label><input id="account" name="account" required maxlength="64" placeholder="you@example.com 或 13800138000"></div>
-    <div class="field" id="codeField" hidden><label for="code">邮箱/短信验证码</label><div class="captcha-row"><input id="code" maxlength="6" placeholder="6 位数字验证码" inputmode="numeric"><button type="button" class="code-btn" id="sendCode">发送验证码</button></div></div>
-    <div class="field"><label for="password">密码</label><input id="password" name="password" type="password" required minlength="8" placeholder="至少 8 位密码"></div>
-    <div class="field" id="confirmField" hidden><label for="confirm">确认密码</label><input id="confirm" type="password" minlength="8" placeholder="再次输入密码"></div>
-    <div class="field"><label for="captcha">图形验证码</label><div class="captcha-row"><input id="captcha" required maxlength="4" placeholder="验证码"><div class="captcha-img loading" id="captchaImg" title="点击刷新验证码">加载中…</div></div></div>
-    <button class="submit" id="submit" type="submit">登录</button>
-  </form>
-  <div class="message" id="message"></div>
-  <div class="divider">或</div>
-  <div class="foot" id="footText">还没有账号？<a id="footSwitch">立即注册</a></div>
-</div>
+<body class="account-layout">
+<header><div class="frame bar">
+  <a class="brand" href="/login"><img src="/heli/heali-energy-logo.png" width="42" height="42" alt="">
+    <span><strong>河狸数能</strong><small>95598 代理购电资料中心</small></span>
+  </a>
+  <nav aria-label="账号导航"><button id="themeToggle" type="button">暗色</button><button id="switch" type="button">注册</button></nav>
+</div></header>
+<main class="frame">
+<section class="auth-shell" aria-labelledby="title">
+  <div class="auth-scene" aria-hidden="true">
+    <div class="auth-illustration">
+      <div class="auth-halo"></div>
+      <div class="auth-orbit auth-orbit-outer"></div><div class="auth-orbit auth-orbit-inner"></div>
+      <div class="auth-spark auth-spark-large"></div><div class="auth-spark auth-spark-small"></div>
+      <div class="auth-star auth-star-large"></div><div class="auth-star auth-star-small"></div>
+      <div class="auth-shadow"></div>
+      <div class="auth-mascot"><img src="/heli/heali-energy-logo.png" alt="" width="1254" height="1254"></div>
+    </div>
+  </div>
+  <div class="auth-panel"><div class="auth-panel-inner">
+    <div class="auth-heading">
+      <h1 id="title"><span class="auth-title-brand">河狸</span>能源工作台</h1>
+      <p id="subtitle" hidden>使用邮箱或手机号验证并创建账号。</p>
+    </div>
+    <form id="form">
+      <div class="field"><label for="account">邮箱或手机号</label>
+        <div class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/></svg>
+          <input id="account" name="account" required maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入邮箱或手机号">
+        </div>
+      </div>
+      <div class="field" id="codeField" hidden><label for="code">邮箱或短信验证码</label>
+        <div class="captcha-row">
+          <div class="control"><input id="code" maxlength="6" placeholder="6 位数字" inputmode="numeric" autocomplete="one-time-code"></div>
+          <button type="button" class="code-btn" id="sendCode">获取验证码</button>
+        </div>
+      </div>
+      <div class="field"><label for="password">密码</label>
+        <div class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v4"/></svg>
+          <input id="password" name="password" type="password" required maxlength="128" autocomplete="current-password" placeholder="输入密码">
+          <button class="reveal" type="button" aria-label="显示密码" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="field" id="confirmField" hidden><label for="confirm">确认密码</label>
+        <div class="control"><input id="confirm" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="再次输入密码"></div>
+      </div>
+      <div class="field"><label for="captcha">图形验证码</label>
+        <div class="captcha-row">
+          <div class="control"><input id="captcha" required maxlength="4" placeholder="输入验证码" autocomplete="off"></div>
+          <button type="button" class="captcha-img loading" id="captchaImg" aria-label="刷新图形验证码" title="点击刷新验证码">加载中…</button>
+        </div>
+      </div>
+      <button class="submit" id="submit" type="submit">登录</button>
+    </form>
+    <div class="message" id="message" role="status"></div>
+    <div class="auth-footer"><span id="footText">第一次使用？</span><button type="button" id="footSwitch">注册账号</button></div>
+  </div></div>
+</section>
 </main>
+<footer class="frame">河狸数能 · 95598 代理购电资料中心</footer>
 <script src="/heli/theme.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const { loadInitialTheme, persistTheme } = window.HeliShared;
-function applyTheme(t){document.documentElement.dataset.theme=t;$('#themeToggle').textContent=t==='dark'?'切换浅色':'切换深色';}
+function applyTheme(t){document.documentElement.dataset.theme=t;$('#themeToggle').textContent=t==='dark'?'亮色':'暗色';}
 applyTheme(loadInitialTheme());
 $('#themeToggle').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';persistTheme(t);applyTheme(t);});
 
 let mode='login',captchaId='';
 async function refreshCaptcha(){
+  captchaId='';
   const box=$('#captchaImg');box.className='captcha-img loading';box.textContent='加载中…';
   try{
     const r=await fetch('/api/auth/captcha');
@@ -86,19 +308,43 @@ $('#captchaImg').addEventListener('click',refreshCaptcha);
 
 function setMode(m){
   mode=m;const login=m==='login';
-  $('#title').textContent=login?'欢迎回来':'创建账号';
-  $('#subtitle').textContent=login?'登录后使用工作台全部功能':'支持邮箱或手机号注册';
+  document.body.classList.toggle('register',!login);
+  document.title=(login?'登录':'注册')+' · 河狸能源工作台';
+  $('#title').innerHTML=login?'<span class="auth-title-brand">河狸</span>能源工作台':'创建账号';
+  $('#subtitle').hidden=login;
+  $('#switch').textContent=login?'注册':'登录';
+  $('#password').autocomplete=login?'current-password':'new-password';
+  $('#password').type='password';
+  $('.reveal').setAttribute('aria-pressed','false');
+  $('.reveal').setAttribute('aria-label','显示密码');
   $('#submit').textContent=login?'登录':'注册并登录';
+  $('#password').minLength=login?1:10;$('#password').placeholder=login?'请输入密码':'至少 10 位密码';
   $('#confirmField').hidden=login;$('#confirm').required=!login;
   $('#codeField').hidden=login;$('#code').required=!login;
-  $('#footText').innerHTML=login?'还没有账号？<a id="footSwitch">立即注册</a>':'已有账号？<a id="footSwitch">直接登录</a>';
-  $('#footSwitch').addEventListener('click',()=>setMode(login?'register':'login'));
+  $('#footText').textContent=login?'第一次使用？':'已有账号？';
+  $('#footSwitch').textContent=login?'注册账号':'返回登录';
   $('#message').className='message';$('#message').textContent='';
   $('#form').reset();resetCodeBtn();
   refreshCaptcha();
 }
+function switchMode(){
+  const next=mode==='login'?'register':'login';
+  const url=new URL(location.href);
+  url.pathname=url.pathname.replace(/(login|register)$/,next);
+  url.searchParams.delete('mode');
+  history.replaceState(null,'',url);
+  setMode(next);
+}
+$('#switch').onclick=switchMode;
+$('#footSwitch').onclick=switchMode;
+$('.reveal').onclick=function(){
+  const visible=$('#password').type==='password';
+  $('#password').type=visible?'text':'password';
+  this.setAttribute('aria-pressed',String(visible));
+  this.setAttribute('aria-label',visible?'隐藏密码':'显示密码');
+};
 let codeTimer=null;
-function resetCodeBtn(){if(codeTimer){clearInterval(codeTimer);codeTimer=null;}const b=$('#sendCode');b.disabled=false;b.textContent='发送验证码';}
+function resetCodeBtn(){if(codeTimer){clearInterval(codeTimer);codeTimer=null;}const b=$('#sendCode');b.disabled=false;b.textContent='获取验证码';}
 function startCountdown(sec){const b=$('#sendCode');b.disabled=true;let left=sec;b.textContent=left+' 秒后重发';codeTimer=setInterval(()=>{left--;if(left<=0){resetCodeBtn();}else{b.textContent=left+' 秒后重发';}},1000);}
 $('#sendCode').addEventListener('click',async()=>{
   const account=$('#account').value.trim();
@@ -108,7 +354,7 @@ $('#sendCode').addEventListener('click',async()=>{
     const r=await fetch('/api/auth/send-code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account})});
     const j=await r.json();
     if(!r.ok)throw Error(j.detail||'发送失败');
-    if(j.dev_code){show('ok',j.message+'：'+j.dev_code);}else{show('ok',j.message+(j.account_type==='email'?'邮箱':'短信'));}
+    show('ok',j.message || (account.includes('@')?'请查看邮箱':'请查看短信'));
     startCountdown(60);
   }catch(err){show('error',err.message);resetCodeBtn();}
 });
@@ -126,11 +372,15 @@ $('#form').addEventListener('submit',async e=>{
     const j=await r.json();
     if(!r.ok)throw Error(j.detail||'操作失败');
     show('ok',mode==='login'?'登录成功，正在跳转…':'注册成功，正在进入工作台…');
-    setTimeout(()=>location.href=new URLSearchParams(location.search).get('next')||'/energy',600);
+    if(j.pending){show('ok',j.message);refreshCaptcha();$('#captcha').value='';return;}
+    const target=new URLSearchParams(location.search).get('next');
+    const dest=['/','/energy','/green','/catalog','/legacy','/account-center'].includes(target)?target:'/catalog';
+    const base=location.pathname.startsWith('/proxy-power/')?'/proxy-power':'';
+    setTimeout(()=>location.replace(base+dest),400);
   }catch(err){
     show('error',err.message);refreshCaptcha();$('#captcha').value='';
   }finally{btn.disabled=false;}
 });
-setMode(new URLSearchParams(location.search).get('mode')==='register'?'register':'login');
+setMode(location.pathname.endsWith('/register')||new URLSearchParams(location.search).get('mode')==='register'?'register':'login');
 </script>
 </body></html>

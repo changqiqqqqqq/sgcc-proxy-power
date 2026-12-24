@@ -213,16 +213,17 @@ class AuthStore:
         return captcha_id, code
 
     def verify_captcha(self, captcha_id: str, code: str) -> bool:
+        self.conn.execute("BEGIN IMMEDIATE")
         row = self.conn.execute("SELECT code,expires_at FROM captchas WHERE id=?", (captcha_id,)).fetchone()
         self.conn.execute("DELETE FROM captchas WHERE id=?", (captcha_id,))
         self.conn.commit()
         if not row or row["expires_at"] < time.time():
             return False
-        return hmac.compare_digest(row["code"].lower(), (code or "").strip().lower())
+        return code.isascii() and hmac.compare_digest(row["code"].lower(), code.strip().lower())
 
     # ---------- 注册验证码 ----------
     def send_register_code(self, account: str) -> dict[str, Any]:
-        """生成并发送注册验证码。返回 {sent, dev_code?}。"""
+        """发送注册验证码。发送失败时使验证码失效。"""
         account = account.strip()
         account_type = detect_account_type(account)
         if account_type is None:
@@ -245,9 +246,9 @@ class AuthStore:
             sent = send_sms_code(account, code)
         result: dict[str, Any] = {"sent": sent, "account_type": account_type}
         if not sent:
-            # 未配置发送通道（本地开发）：记录日志并回显，便于调试
-            LOGGER.info("register code for %s: %s", account, code)
-            result["dev_code"] = code
+            self.conn.execute("DELETE FROM verification_codes WHERE account=?", (account,))
+            self.conn.commit()
+            raise ValueError("验证码发送失败")
         return result
 
     def verify_register_code(self, account: str, code: str) -> bool:
