@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 import uvicorn
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -151,6 +152,7 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         green_store.close()
 
     app = FastAPI(title="95598 代理购电资料服务", version=__version__, lifespan=lifespan)
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.state.settings = settings
     app.state.service = service
     app.state.scheduler = schedule
@@ -207,8 +209,10 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
                 check_origin(request.headers)
             except Failure as exc:
                 return JSONResponse({"error": str(exc)}, status_code=exc.status)
-        if path in public:
+        if path in public or path.startswith("/heli/vendor/") or path.startswith("/assets/"):
             response = await call_next(request)
+            if path.startswith("/heli/vendor/") or path.startswith("/assets/"):
+                response.headers.setdefault("Cache-Control", "public, max-age=604800, immutable")
             if used_prefix:
                 loc = response.headers.get("location", "")
                 if loc.startswith("/") and not loc.startswith("/proxy-power/"):
