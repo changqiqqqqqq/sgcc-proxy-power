@@ -38,11 +38,17 @@ _ENERGY_FIELDS = (
 )
 
 
-def _extract_boxes_from_file(path: Path, *, is_image: bool, max_pages: int = 8) -> list[tuple[int, list[OcrBox]]]:
+def _extract_boxes_from_file(
+    path: Path,
+    *,
+    is_image: bool,
+    max_pages: int = 8,
+    max_width: int = 2200,
+) -> list[tuple[int, list[OcrBox]]]:
     """返回每页/每图的 (image_width, boxes) 列表。"""
     pages: list[tuple[int, list[OcrBox]]] = []
     if is_image:
-        arr = load_image(str(path))
+        arr = load_image(str(path), max_width=max_width)
         img_w = int(arr.shape[1])
         raw_boxes: list[OcrBox] = []
         for yoff, block in crop_regions_with_offsets(arr, max_side=2500, overlap=80):
@@ -130,9 +136,29 @@ class GenericOcrTableExtractor(BaseExtractor):
                         v = row.values.get(field_name)
                         if v is not None:
                             row.values[field_name] = round(v / 100.0, 6)
+            # 数值合理性守卫：过滤 OCR 漏小数点/粘连导致的离谱值，绝不污染生产库
+            cleaned_rows: list[PriceRow] = []
+            for row in result.rows:
+                for field_name in _ENERGY_FIELDS:
+                    v = row.values.get(field_name)
+                    if v is not None and (v < -1.0 or v > 5.0):
+                        result.warnings.append(f"OCR 忽略异常值 {field_name}={v}（{row.voltage_level}）")
+                        row.values[field_name] = None
+                for field_name in ("demand_price", "capacity_price"):
+                    v = row.values.get(field_name)
+                    if v is not None and (v < 0.0 or v > 200.0):
+                        result.warnings.append(f"OCR 忽略异常基本电价 {field_name}={v}（{row.voltage_level}）")
+                        row.values[field_name] = None
+                valid_count = sum(1 for v in row.values.values() if v is not None)
+                if valid_count >= 2:
+                    cleaned_rows.append(row)
+            result.rows = cleaned_rows
             for row in result.rows:
                 result.warnings.extend(cross_check(row))
-            result.status = "partial" if (result.warnings or result.errors) else "success"
+            if result.rows:
+                result.status = "partial" if (result.warnings or result.errors) else "success"
+            else:
+                result.errors.append("OCR 提取值均超出合理电价范围")
         elif not result.errors:
             result.errors.append("OCR 未识别到有效代理购电价格表")
         return result
@@ -236,14 +262,16 @@ class GenericOcrTableExtractor(BaseExtractor):
                             merged_fill[field_name] = val
                 continue
 
-            voltage = canonical_voltage(voltage_raw)
+            voltage = canonical_voltage(re.sub(r"[（(、，,;；]+$", "", voltage_raw))
             if not voltage or "千" not in voltage:
                 continue
 
             values: dict[str, float | None] = {}
             for ci, field_name in col_map.items():
                 if ci < len(cells):
-                    val = parse_number(cells[ci])
+                    # 同列若有多个空格分隔的片段，取第一个合法数值避免粘连
+                    raw_cell = cells[ci].split()[0] if cells[ci].strip() else ""
+                    val = parse_number(raw_cell)
                     if val is not None:
                         values[field_name] = val
 
@@ -293,7 +321,7 @@ class OcrTableExtractor(BaseExtractor):
     def parse(self, path: Path) -> ParseResult:
         result = ParseResult(source_file=str(path), region=self.region, month="", status="failed")
         try:
-            pages = _extract_boxes_from_file(path, is_image=self.IS_IMAGE)
+            pages = _extract_boxes_from_file(path, is_image=self.IS_IMAGE, max_width=0)
             boxes = [b for _w, page_boxes in pages for b in page_boxes]
             result.month = self._detect_month(path, boxes)
             rows = cluster_rows(boxes)

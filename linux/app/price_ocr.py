@@ -204,7 +204,7 @@ def assign_columns(rows: list[list[OcrBox]], image_width: int = 0) -> list[list[
         cells = [""] * n_cols
         for box in sorted(row, key=lambda b: b.x1):
             ci = col_of(box.cx)
-            cells[ci] = (cells[ci] + box.text) if cells[ci] else box.text
+            cells[ci] = (cells[ci] + " " + box.text) if cells[ci] else box.text
         table.append(cells)
     return table
 
@@ -215,11 +215,15 @@ def boxes_to_table(boxes: list[OcrBox], image_width: int = 0) -> list[list[str]]
     return assign_columns(rows, image_width=image_width)
 
 
-def load_image(path: str) -> np.ndarray:
+def load_image(path: str, *, max_width: int = 0) -> np.ndarray:
     from PIL import Image
 
     with Image.open(path) as im:
-        return np.array(im.convert("RGB"))
+        rgb = im.convert("RGB")
+        if max_width > 0 and rgb.width > max_width:
+            new_h = max(1, int(rgb.height * (max_width / rgb.width)))
+            rgb = rgb.resize((max_width, new_h), Image.Resampling.LANCZOS)
+        return np.array(rgb)
 
 
 def pdf_page_count(path: str) -> int:
