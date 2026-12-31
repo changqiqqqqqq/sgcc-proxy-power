@@ -290,6 +290,20 @@ class AppService:
         skipped_already = 0
         skipped_unsupported = 0
 
+        from .price_extract import IMAGE_EXTENSIONS, detect_month
+
+        # 统计已有文本 PDF 成功入库的 (region, month)，用于跳过同省同月冗余图片副本
+        success_pdf_rm: set[tuple[str, str]] = set()
+        for src_path, info in existing_files.items():
+            if (
+                info.get("status") == "success"
+                and int(info.get("row_count") or 0) > 0
+                and Path(src_path).suffix.lower() == ".pdf"
+                and info.get("region")
+                and info.get("month")
+            ):
+                success_pdf_rm.add((str(info["region"]), str(info["month"])))
+
         for group in snapshot.get("provinces", []):
             prov_name = str(group.get("province") or "")
             if province_filter and province_filter not in prov_name:
@@ -305,7 +319,7 @@ class AppService:
                     if year_filter not in haystack:
                         continue
                 item_prov = str(item.get("province") or prov_name)
-                if extractor_for_region(item_prov) is None:
+                if extractor_for_region(item_prov, fmt=fmt) is None:
                     skipped_unsupported += 1
                     continue
                 source = (self.settings.download_dir / str(item["local_file"])).resolve()
@@ -316,9 +330,19 @@ class AppService:
                 if not source.is_file():
                     continue
                 prev = existing_files.get(str(source))
-                if not force and prev and prev.get("status") == "success" and int(prev.get("row_count") or 0) > 0:
-                    skipped_already += 1
-                    continue
+                if not force and prev:
+                    if prev.get("status") == "success" and int(prev.get("row_count") or 0) > 0:
+                        skipped_already += 1
+                        continue
+                    if prev.get("status") == "skipped":
+                        skipped_already += 1
+                        continue
+                # 同省同月已有文本 PDF 成功入库时，跳过图片副本
+                if not force and source.suffix.lower() in IMAGE_EXTENSIONS:
+                    item_month = detect_month(str(item.get("title") or ""), source.name)
+                    if item_month and (item_prov, item_month) in success_pdf_rm:
+                        skipped_already += 1
+                        continue
                 targets.append({
                     "item_id": item.get("item_id"),
                     "title": str(item.get("title") or source.name),
@@ -326,6 +350,9 @@ class AppService:
                     "network": str(item.get("network") or group.get("network") or "sgcc"),
                     "source": source,
                 })
+
+        # 优先解析文本 PDF，再解析图片文件
+        targets.sort(key=lambda t: (1 if Path(t["source"]).suffix.lower() in IMAGE_EXTENSIONS else 0, str(t["source"])))
 
         if not targets:
             msg = f"没有待解析的新资料（已入库 {skipped_already} 份，暂不支持模板 {skipped_unsupported} 份）。"

@@ -542,13 +542,38 @@ REGION_ALIASES: dict[str, str] = {
     "内蒙古自治区": "内蒙古东部地区",
 }
 
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 
-def extractor_for_region(region: str) -> BaseExtractor | None:
+
+def _is_scanned_pdf(path: Path, max_pages: int = 4, min_chars: int = 50) -> bool:
+    """判断 PDF 是否为无文本层的扫描件。"""
+    try:
+        with pdfplumber.open(path) as pdf:
+            total_chars = 0
+            for page in pdf.pages[:max_pages]:
+                total_chars += len((page.extract_text() or "").strip())
+                if total_chars >= min_chars:
+                    return False
+            return True
+    except Exception:
+        return False
+
+
+def extractor_for_region(region: str, fmt: str = "") -> BaseExtractor | None:
     _register_generic()
     _register_ocr()
     canonical = REGION_ALIASES.get(region, region)
     cls = EXTRACTORS.get(canonical)
-    return cls() if cls else None
+    if cls is not None:
+        return cls()
+    if fmt.lower() in ("image", "png", "jpg", "jpeg", "bmp", "webp"):
+        from .price_ocr import ocr_available
+
+        if ocr_available():
+            from .price_ocr_extract import GenericOcrTableExtractor
+
+            return GenericOcrTableExtractor(region=canonical, is_image=True)
+    return None
 
 
 def supported_regions() -> list[str]:
@@ -558,9 +583,40 @@ def supported_regions() -> list[str]:
 
 
 def parse_file(path: Path, region: str) -> ParseResult:
+    canonical = REGION_ALIASES.get(region, region)
+    suffix = path.suffix.lower()
+
+    if suffix in IMAGE_EXTENSIONS:
+        from .price_ocr import ocr_available
+
+        if not ocr_available():
+            result = ParseResult(source_file=str(path), region=canonical, month=detect_month("", path.name), status="failed")
+            result.errors.append("OCR 引擎未安装，无法解析图片文件")
+            return result
+
+        from .price_ocr_extract import GenericOcrTableExtractor, OCR_EXTRACTORS
+
+        specific_cls = OCR_EXTRACTORS.get(canonical)
+        if specific_cls is not None:
+            specific_res = specific_cls().parse(path)
+            if specific_res.rows:
+                return specific_res
+        return GenericOcrTableExtractor(region=canonical, is_image=True).parse(path)
+
     extractor = extractor_for_region(region)
     if extractor is None:
-        result = ParseResult(source_file=str(path), region=region, month="", status="failed")
+        result = ParseResult(source_file=str(path), region=canonical, month=detect_month("", path.name), status="failed")
         result.errors.append(f"暂不支持该地区解析：{region}")
         return result
-    return extractor.parse(path)
+
+    result = extractor.parse(path)
+    if not result.rows and suffix == ".pdf" and _is_scanned_pdf(path):
+        from .price_ocr import ocr_available
+
+        if ocr_available():
+            from .price_ocr_extract import GenericOcrTableExtractor
+
+            ocr_res = GenericOcrTableExtractor(region=canonical, is_image=False).parse(path)
+            if ocr_res.rows:
+                return ocr_res
+    return result
