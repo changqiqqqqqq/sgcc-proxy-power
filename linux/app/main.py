@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import tempfile
+import threading
 import zipfile
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
@@ -159,6 +160,7 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         schedule.stop()
         green_schedule.stop()
         green_store.close()
+        _close_shared_price_store()
 
     app = FastAPI(title="95598 代理购电资料服务", version=__version__, lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -519,10 +521,39 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
 
     # ---------------- 代理购电价格数据 ----------------
 
-    def _price_store():
-        from .prices import PriceStore
+    _shared_price_store = None
+    _shared_price_lock = threading.RLock()
+    _price_map_cache: dict[tuple[str, str, str, str], tuple[float, dict[str, Any]]] = {}
+    _PRICE_MAP_TTL_SECONDS = 60.0
 
-        return PriceStore(settings.resolved_price_db_target)
+    class _PooledPriceStoreProxy:
+        """Reuse one long-lived PriceStore across requests; ignore per-request close()."""
+
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name: str):
+            return getattr(self._inner, name)
+
+        def close(self) -> None:
+            return None
+
+    def _close_shared_price_store() -> None:
+        nonlocal _shared_price_store
+        with _shared_price_lock:
+            if _shared_price_store is not None:
+                _shared_price_store.close()
+                _shared_price_store = None
+            _price_map_cache.clear()
+
+    def _price_store():
+        nonlocal _shared_price_store
+        with _shared_price_lock:
+            if _shared_price_store is None:
+                from .prices import PriceStore
+
+                _shared_price_store = PriceStore(settings.resolved_price_db_target)
+            return _PooledPriceStoreProxy(_shared_price_store)
 
     @app.get("/api/prices/summary")
     def price_summary():
@@ -533,12 +564,19 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
             store.close()
 
     def _price_map_payload(*, month: str = "", field: str = "price", usage_type1: str = "", voltage: str = ""):
-        """Aggregate the multidimensional price table for map consumers."""
+        """Aggregate the multidimensional price table for map consumers (with 60s TTL cache)."""
+        import time
         from collections import defaultdict
 
         field_sources = {"price": "proxy_price", "peak": "proxy_high", "normal": "proxy_flat", "valley": "proxy_low"}
         if field not in field_sources:
             raise HTTPException(status_code=400, detail=f"不支持的价格指标：{field}")
+        cache_key = (month.strip(), field, usage_type1.strip(), voltage.strip())
+        now = time.monotonic()
+        with _shared_price_lock:
+            cached = _price_map_cache.get(cache_key)
+            if cached is not None and (now - cached[0]) < _PRICE_MAP_TTL_SECONDS:
+                return cached[1]
         store = _price_store()
         try:
             grouped: dict[tuple[str, str], dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
@@ -556,22 +594,25 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
             _total, rows = store.query(month=month.strip(), usage_type1=usage_type1.strip(), voltage=voltage.strip(), limit=200000)
             for row in rows:
                 region = aliases.get(str(row.get("region") or "").strip(), str(row.get("region") or "").strip())
-                month = str(row.get("month") or "").strip()
-                if not region or not month:
+                row_month = str(row.get("month") or "").strip()
+                if not region or not row_month:
                     continue
-                bucket = grouped[(region, month)]
+                bucket = grouped[(region, row_month)]
                 for output, source in field_sources.items():
                     value = row.get(source) if isinstance(row.get(source), (int, float)) and row.get(source) > 0 else None
                     if value is not None:
                         bucket[output].append(float(value))
             result: dict[str, dict[str, dict[str, float | int]]] = defaultdict(dict)
-            for (region, month), values in grouped.items():
+            for (region, row_month), values in grouped.items():
                 item: dict[str, float | int] = {key: sum(items) / len(items) if items else 0 for key, items in values.items()}
                 for key in field_sources:
                     item.setdefault(key, 0)
                 item["subRegions"] = max((len(items) for items in values.values()), default=1)
-                result[region][month] = item
-            return {"ok": True, "data": result}
+                result[region][row_month] = item
+            payload = {"ok": True, "data": dict(result)}
+            with _shared_price_lock:
+                _price_map_cache[cache_key] = (now, payload)
+            return payload
         finally:
             store.close()
 

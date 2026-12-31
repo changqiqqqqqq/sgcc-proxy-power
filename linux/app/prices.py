@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -211,11 +212,18 @@ CREATE INDEX IF NOT EXISTS idx_price_rows_region ON price_rows(region, month);
 
 
 class PriceStore:
-    def __init__(self, db_target: str | Path):
+    SUMMARY_TTL_SECONDS = 60.0
+
+    def __init__(self, db_target: str | Path, *, auto_init: bool = True):
         self.db_target = db_target
         self.db_path = Path(db_target) if isinstance(db_target, Path) else None
-        self.db = PriceDB(db_target)
+        self.db = PriceDB(db_target, auto_init=auto_init)
         self.lock = self.db.lock
+        self._summary_cache: tuple[float, dict[str, Any]] | None = None
+
+    def invalidate_cache(self) -> None:
+        with self.lock:
+            self._summary_cache = None
 
     @property
     def backend(self) -> str:
@@ -274,11 +282,13 @@ class PriceStore:
                 ("source_file",),
                 commit=False,
             )
+        self.invalidate_cache()
 
     def delete_source(self, source_file: str) -> None:
         with self.db.transaction():
             self.db.execute("DELETE FROM price_rows WHERE source_file = ?", (source_file,))
             self.db.execute("DELETE FROM parse_files WHERE source_file = ?", (source_file,))
+        self.invalidate_cache()
 
     def file_status(self, source_file: str) -> dict[str, Any] | None:
         return self.db.fetchone("SELECT * FROM parse_files WHERE source_file = ?", (source_file,))
@@ -369,6 +379,10 @@ class PriceStore:
             yield row
 
     def summary(self) -> dict[str, Any]:
+        now = time.monotonic()
+        with self.lock:
+            if self._summary_cache is not None and (now - self._summary_cache[0]) < self.SUMMARY_TTL_SECONDS:
+                return dict(self._summary_cache[1])
         regions = [r["region"] for r in self.db.fetchall(
             "SELECT DISTINCT region FROM price_rows ORDER BY region"
         )]
@@ -393,7 +407,7 @@ class PriceStore:
         files = self.db.fetchall(
             "SELECT status, COUNT(*) AS c FROM parse_files GROUP BY status"
         )
-        return {
+        result = {
             "regions": regions,
             "months": months,
             "years": years,
@@ -405,3 +419,6 @@ class PriceStore:
             "unit": DEFAULT_UNIT,
             "files": {row["status"]: row["c"] for row in files},
         }
+        with self.lock:
+            self._summary_cache = (now, result)
+        return dict(result)
