@@ -45,6 +45,7 @@ class Settings:
     green_legacy_base: str = "http://103.120.198.33:21004/px-green-out"
     green_power_base: str = "https://gp.poweremarket.com/rept/ma/gcc/gcc/publicHomePage"
     green_timeout_seconds: int = 30
+    price_db_url: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -73,6 +74,7 @@ class Settings:
             green_legacy_base=os.getenv("SGCC_GREEN_LEGACY_BASE", "http://103.120.198.33:21004/px-green-out").strip(),
             green_power_base=os.getenv("SGCC_GREEN_POWER_BASE", "https://gp.poweremarket.com/rept/ma/gcc/gcc/publicHomePage").strip(),
             green_timeout_seconds=_int_env("SGCC_GREEN_TIMEOUT_SECONDS", 30),
+            price_db_url=(os.getenv("SGCC_PRICE_DB_URL") or os.getenv("HELI_PRICE_DB_URL") or "").strip(),
         )
 
     @property
@@ -94,6 +96,10 @@ class Settings:
     @property
     def log_file(self) -> Path:
         return self.data_dir / "logs" / "service.log"
+
+    @property
+    def resolved_price_db_target(self) -> str | Path:
+        return self.price_db_url or (self.data_dir / "prices.db")
 
     def prepare(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)

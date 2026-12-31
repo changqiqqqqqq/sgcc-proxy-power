@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import re
-import sqlite3
-import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
+
+from .price_db import AGENT_ENERGY_PRICE_FIELDS, DEFAULT_UNIT, PriceDB
 
 DIMENSION_FIELDS = ["region", "month", "usage_type1", "usage_type2", "voltage_level"]
 
@@ -211,87 +211,104 @@ CREATE INDEX IF NOT EXISTS idx_price_rows_region ON price_rows(region, month);
 
 
 class PriceStore:
-    def __init__(self, db_path: Path):
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.RLock()
-        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        with self.lock:
-            self._conn.executescript(SCHEMA)
-            self._conn.commit()
+    def __init__(self, db_target: str | Path):
+        self.db_target = db_target
+        self.db_path = Path(db_target) if isinstance(db_target, Path) else None
+        self.db = PriceDB(db_target)
+        self.lock = self.db.lock
+
+    @property
+    def backend(self) -> str:
+        return self.db.backend
 
     def close(self) -> None:
-        with self.lock:
-            self._conn.close()
+        self.db.close()
 
-    def save_result(self, result: ParseResult, network: str = "") -> None:
+    @staticmethod
+    def _to_storage_values(data: dict[str, Any], input_unit: str) -> list[Any]:
+        scale = 1000.0 if input_unit == "元/kWh" else 1.0
+        energy_set = set(AGENT_ENERGY_PRICE_FIELDS)
+        result: list[Any] = []
+        for name in VALUE_FIELDS:
+            val = data.get(name)
+            if val is not None and name in energy_set and scale != 1.0:
+                val = round(float(val) * scale, 6)
+            result.append(val)
+        return result
+
+    def save_result(self, result: ParseResult, network: str = "", *, input_unit: str = "元/kWh") -> None:
         now = datetime.now().astimezone().isoformat(timespec="seconds")
-        with self.lock:
-            cur = self._conn.cursor()
+        price_columns = [
+            "region", "month", "usage_type1", "usage_type2", "voltage_level", "voltage_norm",
+            *VALUE_FIELDS,
+            "unit", "source_file", "network", "parse_status", "parse_confidence", "parsed_at",
+        ]
+        price_conflict = ("region", "month", "usage_type1", "usage_type2", "voltage_level")
+        file_columns = ("source_file", "region", "month", "status", "row_count", "errors", "warnings", "parsed_at")
+
+        with self.db.transaction():
             if result.rows:
-                cur.execute(
+                self.db.execute(
                     "DELETE FROM price_rows WHERE source_file = ?",
                     (result.source_file,),
                 )
-            for row in result.rows:
-                data = row.as_dict()
-                cur.execute(
-                    f"""
-                    INSERT OR REPLACE INTO price_rows (
-                        region, month, usage_type1, usage_type2, voltage_level, voltage_norm,
-                        {", ".join(VALUE_FIELDS)},
-                        source_file, network, parse_status, parse_confidence, parsed_at
-                    ) VALUES ({", ".join(["?"] * (6 + len(VALUE_FIELDS) + 5))})
-                    """,
-                    (
+                batch = []
+                for row in result.rows:
+                    data = row.as_dict()
+                    batch.append((
                         data["region"], data["month"], data["usage_type1"], data["usage_type2"],
                         data["voltage_level"], data["voltage_norm"],
-                        *[data[name] for name in VALUE_FIELDS],
+                        *self._to_storage_values(data, input_unit),
+                        DEFAULT_UNIT,
                         result.source_file, network, result.status,
                         1.0 if result.status == "success" else 0.5, now,
-                    ),
-                )
-            cur.execute(
-                """
-                INSERT OR REPLACE INTO parse_files (source_file, region, month, status, row_count, errors, warnings, parsed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
+                    ))
+                self.db.upsert_many("price_rows", price_columns, batch, price_conflict, commit=False)
+            self.db.upsert_many(
+                "parse_files",
+                file_columns,
+                [(
                     result.source_file, result.region, result.month, result.status,
                     len(result.rows), " | ".join(result.errors), " | ".join(result.warnings), now,
-                ),
+                )],
+                ("source_file",),
+                commit=False,
             )
-            self._conn.commit()
 
     def delete_source(self, source_file: str) -> None:
-        with self.lock:
-            self._conn.execute("DELETE FROM price_rows WHERE source_file = ?", (source_file,))
-            self._conn.execute("DELETE FROM parse_files WHERE source_file = ?", (source_file,))
-            self._conn.commit()
+        with self.db.transaction():
+            self.db.execute("DELETE FROM price_rows WHERE source_file = ?", (source_file,))
+            self.db.execute("DELETE FROM parse_files WHERE source_file = ?", (source_file,))
 
     def file_status(self, source_file: str) -> dict[str, Any] | None:
-        with self.lock:
-            row = self._conn.execute(
-                "SELECT * FROM parse_files WHERE source_file = ?", (source_file,)
-            ).fetchone()
-        return dict(row) if row else None
+        return self.db.fetchone("SELECT * FROM parse_files WHERE source_file = ?", (source_file,))
 
     def all_file_status(self) -> dict[str, dict[str, Any]]:
-        with self.lock:
-            rows = self._conn.execute("SELECT * FROM parse_files").fetchall()
-        return {row["source_file"]: dict(row) for row in rows}
+        rows = self.db.fetchall("SELECT * FROM parse_files")
+        return {row["source_file"]: row for row in rows}
 
     def refresh_voltage_norms(self) -> int:
-        with self.lock:
-            rows = self._conn.execute("SELECT rowid, voltage_level FROM price_rows").fetchall()
-            updated = 0
-            for row in rows:
-                norm = normalize_voltage(row["voltage_level"])
-                self._conn.execute("UPDATE price_rows SET voltage_norm = ? WHERE rowid = ?", (norm, row["rowid"]))
-                updated += 1
-            self._conn.commit()
-        return updated
+        rows = self.db.fetchall(
+            "SELECT region, month, usage_type1, usage_type2, voltage_level, voltage_norm FROM price_rows"
+        )
+        updates = []
+        for row in rows:
+            norm = normalize_voltage(row["voltage_level"])
+            if norm != row["voltage_norm"]:
+                updates.append((
+                    norm,
+                    row["region"], row["month"], row["usage_type1"], row["usage_type2"], row["voltage_level"],
+                ))
+        if updates:
+            self.db.executemany(
+                """
+                UPDATE price_rows SET voltage_norm = ?
+                WHERE region = ? AND month = ? AND usage_type1 = ? AND usage_type2 = ? AND voltage_level = ?
+                """,
+                updates,
+                commit=True,
+            )
+        return len(updates)
 
     def query(
         self,
@@ -334,51 +351,48 @@ class PriceStore:
             clauses.append("(region LIKE ? OR usage_type2 LIKE ? OR voltage_level LIKE ? OR month LIKE ?)")
             params.extend([like, like, like, like])
         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
-        with self.lock:
-            total = self._conn.execute(
-                f"SELECT COUNT(*) AS c FROM price_rows {where}", params
-            ).fetchone()["c"]
-            rows = self._conn.execute(
-                f"""SELECT * FROM price_rows {where}
-                    ORDER BY region, month DESC, usage_type1 DESC, voltage_level
-                    LIMIT ? OFFSET ?""",
-                params + [limit, offset],
-            ).fetchall()
-        return total, [dict(row) for row in rows]
+        total_row = self.db.fetchone(f"SELECT COUNT(*) AS c FROM price_rows {where}", params)
+        total = int(total_row["c"]) if total_row else 0
+        rows = self.db.fetchall(
+            f"""SELECT * FROM price_rows {where}
+                ORDER BY region, month DESC, usage_type1 DESC, voltage_level
+                LIMIT ? OFFSET ?""",
+            params + [limit, offset],
+        )
+        return total, rows
 
     def iter_all(self) -> Iterable[dict[str, Any]]:
-        with self.lock:
-            rows = self._conn.execute(
-                "SELECT * FROM price_rows ORDER BY region, month, usage_type1 DESC, voltage_level"
-            ).fetchall()
+        rows = self.db.fetchall(
+            "SELECT * FROM price_rows ORDER BY region, month, usage_type1 DESC, voltage_level"
+        )
         for row in rows:
-            yield dict(row)
+            yield row
 
     def summary(self) -> dict[str, Any]:
-        with self.lock:
-            regions = [r[0] for r in self._conn.execute(
-                "SELECT DISTINCT region FROM price_rows ORDER BY region"
-            ).fetchall()]
-            months = [r[0] for r in self._conn.execute(
-                "SELECT DISTINCT month FROM price_rows ORDER BY month DESC"
-            ).fetchall()]
-            years = sorted({m[:4] for m in months if len(m) >= 4 and m[:4].isdigit()}, reverse=True)
-            usage = [r[0] for r in self._conn.execute(
-                "SELECT DISTINCT usage_type1 FROM price_rows WHERE usage_type1 != '' ORDER BY usage_type1"
-            ).fetchall()]
-            usage2 = [r[0] for r in self._conn.execute(
-                "SELECT DISTINCT usage_type2 FROM price_rows WHERE usage_type2 != '' ORDER BY usage_type2"
-            ).fetchall()]
-            voltages = [r[0] for r in self._conn.execute(
-                "SELECT DISTINCT voltage_norm FROM price_rows WHERE voltage_norm != '' ORDER BY voltage_norm"
-            ).fetchall()]
-            networks = [r[0] for r in self._conn.execute(
-                "SELECT DISTINCT network FROM price_rows WHERE network != '' ORDER BY network"
-            ).fetchall()]
-            row_count = self._conn.execute("SELECT COUNT(*) AS c FROM price_rows").fetchone()["c"]
-            files = self._conn.execute(
-                "SELECT status, COUNT(*) AS c FROM parse_files GROUP BY status"
-            ).fetchall()
+        regions = [r["region"] for r in self.db.fetchall(
+            "SELECT DISTINCT region FROM price_rows ORDER BY region"
+        )]
+        months = [r["month"] for r in self.db.fetchall(
+            "SELECT DISTINCT month FROM price_rows ORDER BY month DESC"
+        )]
+        years = sorted({m[:4] for m in months if len(m) >= 4 and m[:4].isdigit()}, reverse=True)
+        usage = [r["usage_type1"] for r in self.db.fetchall(
+            "SELECT DISTINCT usage_type1 FROM price_rows WHERE usage_type1 != '' ORDER BY usage_type1"
+        )]
+        usage2 = [r["usage_type2"] for r in self.db.fetchall(
+            "SELECT DISTINCT usage_type2 FROM price_rows WHERE usage_type2 != '' ORDER BY usage_type2"
+        )]
+        voltages = [r["voltage_norm"] for r in self.db.fetchall(
+            "SELECT DISTINCT voltage_norm FROM price_rows WHERE voltage_norm != '' ORDER BY voltage_norm"
+        )]
+        networks = [r["network"] for r in self.db.fetchall(
+            "SELECT DISTINCT network FROM price_rows WHERE network != '' ORDER BY network"
+        )]
+        row_count_row = self.db.fetchone("SELECT COUNT(*) AS c FROM price_rows")
+        row_count = int(row_count_row["c"]) if row_count_row else 0
+        files = self.db.fetchall(
+            "SELECT status, COUNT(*) AS c FROM parse_files GROUP BY status"
+        )
         return {
             "regions": regions,
             "months": months,
@@ -388,5 +402,6 @@ class PriceStore:
             "voltages": voltages,
             "networks": networks,
             "row_count": row_count,
+            "unit": DEFAULT_UNIT,
             "files": {row["status"]: row["c"] for row in files},
         }

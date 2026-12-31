@@ -522,7 +522,7 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
     def _price_store():
         from .prices import PriceStore
 
-        return PriceStore(settings.data_dir / "prices.db")
+        return PriceStore(settings.resolved_price_db_target)
 
     @app.get("/api/prices/summary")
     def price_summary():
@@ -588,7 +588,7 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
             item = months.get(month) if month else next(iter(months.values()), None)
             if item and item[field] > 0:
                 rows.append({"name": region, "aliases": [region], "value": item[field], "rows": item["subRegions"]})
-        return {"ok": True, "month": month, "field": field, "unit": "元/kWh", "defaults": {"usage_type1": usage_type1, "voltage": voltage}, "range": {"min": min(values) if values else 0, "max": max(values) if values else 0}, "regions": rows}
+        return {"ok": True, "month": month, "field": field, "unit": "元/MWh", "defaults": {"usage_type1": usage_type1, "voltage": voltage}, "range": {"min": min(values) if values else 0, "max": max(values) if values else 0}, "regions": rows}
 
     @app.get("/api/prices/filters")
     def price_filters():

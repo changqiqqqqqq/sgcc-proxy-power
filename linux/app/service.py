@@ -214,7 +214,7 @@ class AppService:
         if not items:
             return {"ok": False, "message": "没有找到所选资料。"}
 
-        store = PriceStore(self.settings.data_dir / "prices.db")
+        store = PriceStore(self.settings.resolved_price_db_target)
         results = []
         parsed = skipped = failed = 0
         try:
@@ -277,7 +277,7 @@ class AppService:
                 return {"ok": False, "message": "价格解析任务正在运行。", "started": False}
 
         snapshot = self.store.snapshot()
-        store = PriceStore(self.settings.data_dir / "prices.db")
+        store = PriceStore(self.settings.resolved_price_db_target)
         try:
             existing_files = store.all_file_status()
         finally:
@@ -379,7 +379,7 @@ class AppService:
 
         parsed = failed = completed = 0
         total = len(targets)
-        store = PriceStore(self.settings.data_dir / "prices.db")
+        store = PriceStore(self.settings.resolved_price_db_target)
         try:
             for target in targets:
                 completed += 1
