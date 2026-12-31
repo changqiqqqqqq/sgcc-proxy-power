@@ -1657,7 +1657,7 @@
 
                       <Card
                         className="section-card"
-                        title="分时代理购电价格数据（元 / kWh）"
+                        title="分时代理购电价格数据（元 / MWh）"
                         extra={
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                             已入库 {priceSummary.row_count.toLocaleString()} 行 · 当前匹配 {priceTotal.toLocaleString()} 行
@@ -1865,11 +1865,11 @@
                     <Descriptions.Item label="计费方式">{priceDetail.usage_type1 || '—'}</Descriptions.Item>
                     <Descriptions.Item label="用电类别">{priceDetail.usage_type2 || '—'}</Descriptions.Item>
                     <Descriptions.Item label="电压等级">{priceDetail.voltage_level || '—'}</Descriptions.Item>
-                    <Descriptions.Item label="代理购电价">{fmtNum(priceDetail.proxy_price)} 元/kWh</Descriptions.Item>
-                    <Descriptions.Item label="上网环节线损">{fmtNum(priceDetail.loss_fee)} 元/kWh</Descriptions.Item>
-                    <Descriptions.Item label="输配电价">{fmtNum(priceDetail.transmission_price)} 元/kWh</Descriptions.Item>
-                    <Descriptions.Item label="系统运行费">{fmtNum(priceDetail.system_run_fee)} 元/kWh</Descriptions.Item>
-                    <Descriptions.Item label="政府性基金附加">{fmtNum(priceDetail.gov_fund)} 元/kWh</Descriptions.Item>
+                    <Descriptions.Item label="代理购电价">{fmtNum(priceDetail.proxy_price)} 元/MWh</Descriptions.Item>
+                    <Descriptions.Item label="上网环节线损">{fmtNum(priceDetail.loss_fee)} 元/MWh</Descriptions.Item>
+                    <Descriptions.Item label="输配电价">{fmtNum(priceDetail.transmission_price)} 元/MWh</Descriptions.Item>
+                    <Descriptions.Item label="系统运行费">{fmtNum(priceDetail.system_run_fee)} 元/MWh</Descriptions.Item>
+                    <Descriptions.Item label="政府性基金附加">{fmtNum(priceDetail.gov_fund)} 元/MWh</Descriptions.Item>
                     <Descriptions.Item label="需量电价">{fmtNum(priceDetail.demand_price, 2)}</Descriptions.Item>
                     <Descriptions.Item label="容量电价">{fmtNum(priceDetail.capacity_price, 2)}</Descriptions.Item>
                   </Descriptions>
