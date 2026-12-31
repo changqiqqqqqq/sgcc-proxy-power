@@ -5,6 +5,7 @@ import logging
 import threading
 from copy import deepcopy
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from .catalog import CatalogStore, merge_scan_results
@@ -39,16 +40,24 @@ class AppService:
         self.lock = threading.RLock()
         self.scan_thread: threading.Thread | None = None
         self.download_thread: threading.Thread | None = None
+        self.parse_thread: threading.Thread | None = None
         initial = self.store.snapshot()
         self.runtime: dict[str, Any] = {
             "phase": "idle",
             "message": "服务已启动。",
             "scan_running": False,
             "download_running": False,
+            "parse_running": False,
             "scan_completed": 0,
             "scan_total": 32,
             "download_completed": 0,
             "download_total": 0,
+            "parse_completed": 0,
+            "parse_total": 0,
+            "parse_parsed": 0,
+            "parse_skipped": 0,
+            "parse_failed": 0,
+            "parse_message": "",
             "current_province": "",
             "current_item": "",
             "last_error": "",
@@ -190,7 +199,7 @@ class AppService:
 
     def parse_selected(self, item_ids: list[str]) -> dict[str, Any]:
         """解析所选已下载文件中的代理购电价格数据并入库。"""
-        from .price_extract import EXTRACTORS, parse_file
+        from .price_extract import extractor_for_region, parse_file
         from .prices import PriceStore
 
         items = []
@@ -218,7 +227,7 @@ class AppService:
                 if not local_file or item.get("local_status") != "acquired":
                     entry.update(status="skipped", reason="文件尚未下载")
                     skipped += 1
-                elif province not in EXTRACTORS:
+                elif extractor_for_region(province) is None:
                     entry.update(status="skipped", reason=f"暂无 {province} 的解析模板")
                     skipped += 1
                 elif fmt not in ("pdf", "image", "png", "jpg", "jpeg"):
@@ -252,6 +261,167 @@ class AppService:
         message = f"解析完成：成功 {parsed}，跳过 {skipped}，失败 {failed}。"
         LOGGER.info("parse selected: %s", message)
         return {"ok": True, "message": message, "parsed": parsed, "skipped": skipped, "failed": failed, "results": results}
+
+    def parse_downloaded(
+        self,
+        province: str | None = None,
+        year: str | None = None,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """后台增量解析本地已下载目录中的代理购电价格资料并入库。"""
+        from .price_extract import extractor_for_region
+        from .prices import PriceStore
+
+        with self.lock:
+            if self.parse_thread and self.parse_thread.is_alive():
+                return {"ok": False, "message": "价格解析任务正在运行。", "started": False}
+
+        snapshot = self.store.snapshot()
+        store = PriceStore(self.settings.data_dir / "prices.db")
+        try:
+            existing_files = store.all_file_status()
+        finally:
+            store.close()
+
+        province_filter = (province or "").strip()
+        year_filter = (year or "").strip()
+        root_dir = self.settings.download_dir.resolve()
+        targets: list[dict[str, Any]] = []
+        skipped_already = 0
+        skipped_unsupported = 0
+
+        for group in snapshot.get("provinces", []):
+            prov_name = str(group.get("province") or "")
+            if province_filter and province_filter not in prov_name:
+                continue
+            for item in group.get("items", []):
+                if item.get("local_status") != "acquired" or not item.get("local_file"):
+                    continue
+                fmt = str(item.get("format") or item.get("type") or "").lower()
+                if fmt not in ("pdf", "image", "png", "jpg", "jpeg"):
+                    continue
+                if year_filter:
+                    haystack = f"{item.get('title') or ''} {item.get('publish_time') or ''}"
+                    if year_filter not in haystack:
+                        continue
+                item_prov = str(item.get("province") or prov_name)
+                if extractor_for_region(item_prov) is None:
+                    skipped_unsupported += 1
+                    continue
+                source = (self.settings.download_dir / str(item["local_file"])).resolve()
+                try:
+                    source.relative_to(root_dir)
+                except ValueError:
+                    continue
+                if not source.is_file():
+                    continue
+                prev = existing_files.get(str(source))
+                if not force and prev and prev.get("status") == "success" and int(prev.get("row_count") or 0) > 0:
+                    skipped_already += 1
+                    continue
+                targets.append({
+                    "item_id": item.get("item_id"),
+                    "title": str(item.get("title") or source.name),
+                    "province": item_prov,
+                    "network": str(item.get("network") or group.get("network") or "sgcc"),
+                    "source": source,
+                })
+
+        if not targets:
+            msg = f"没有待解析的新资料（已入库 {skipped_already} 份，暂不支持模板 {skipped_unsupported} 份）。"
+            self._update(
+                parse_running=False,
+                parse_completed=0,
+                parse_total=0,
+                parse_message=msg,
+            )
+            return {
+                "ok": True,
+                "started": False,
+                "count": 0,
+                "skipped_already": skipped_already,
+                "skipped_unsupported": skipped_unsupported,
+                "message": msg,
+            }
+
+        with self.lock:
+            if self.parse_thread and self.parse_thread.is_alive():
+                return {"ok": False, "message": "价格解析任务正在运行。", "started": False}
+            self.runtime.update({
+                "parse_running": True,
+                "parse_completed": 0,
+                "parse_total": len(targets),
+                "parse_parsed": 0,
+                "parse_skipped": skipped_already + skipped_unsupported,
+                "parse_failed": 0,
+                "parse_message": f"正在解析 {len(targets)} 份已下载价格资料…",
+                "updated_at": now_iso(),
+            })
+            self.parse_thread = threading.Thread(
+                target=self._parse_worker,
+                args=(targets, skipped_already + skipped_unsupported),
+                name="sgcc-parse",
+                daemon=True,
+            )
+            self.parse_thread.start()
+        return {
+            "ok": True,
+            "started": True,
+            "count": len(targets),
+            "skipped_already": skipped_already,
+            "skipped_unsupported": skipped_unsupported,
+            "message": f"已启动后台解析：待处理 {len(targets)} 份资料。",
+        }
+
+    def _parse_worker(self, targets: list[dict[str, Any]], initial_skipped: int = 0) -> None:
+        from .price_extract import parse_file
+        from .prices import PriceStore
+
+        parsed = failed = completed = 0
+        total = len(targets)
+        store = PriceStore(self.settings.data_dir / "prices.db")
+        try:
+            for target in targets:
+                completed += 1
+                title = str(target["title"])
+                province = str(target["province"])
+                source = Path(target["source"])
+                try:
+                    result = parse_file(source, province)
+                    store.save_result(result, network=str(target.get("network") or "sgcc"))
+                    if result.status == "failed":
+                        failed += 1
+                    else:
+                        parsed += 1
+                except Exception as exc:
+                    failed += 1
+                    LOGGER.warning("解析失败 %s：%s", source.name, exc)
+                self._update(
+                    parse_completed=completed,
+                    parse_total=total,
+                    parse_parsed=parsed,
+                    parse_skipped=initial_skipped,
+                    parse_failed=failed,
+                    parse_message=f"正在解析 {province}（{completed}/{total}）：成功 {parsed}，失败 {failed} · {title}",
+                )
+            self._update(
+                parse_running=False,
+                parse_completed=completed,
+                parse_total=total,
+                parse_parsed=parsed,
+                parse_skipped=initial_skipped,
+                parse_failed=failed,
+                parse_message=f"价格解析完成：成功 {parsed} 份，失败 {failed} 份，跳过 {initial_skipped} 份。",
+            )
+            LOGGER.info("background parse completed: parsed=%s failed=%s skipped=%s", parsed, failed, initial_skipped)
+        except Exception as exc:
+            LOGGER.exception("background parse failed")
+            self._update(
+                parse_running=False,
+                parse_message=f"价格解析任务出错：{exc}",
+            )
+        finally:
+            store.close()
 
     def download_missing(self, province: str | None = None, network: str | None = None) -> dict[str, Any]:
         if self.download_thread and self.download_thread.is_alive():
@@ -341,6 +511,11 @@ class AppService:
                 current_item="",
                 counts=self.store.snapshot().get("summary", {}),
             )
+            if success > 0:
+                try:
+                    self.parse_downloaded(force=False)
+                except Exception:
+                    LOGGER.exception("auto parse after download failed")
         except Exception as exc:
             LOGGER.exception("download job failed")
             self._update(

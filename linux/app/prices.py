@@ -299,6 +299,10 @@ class PriceStore:
         month: str = "",
         usage_type1: str = "",
         voltage: str = "",
+        network: str = "",
+        year: str = "",
+        usage_type2: str = "",
+        keyword: str = "",
         limit: int = 500,
         offset: int = 0,
     ) -> tuple[int, list[dict[str, Any]]]:
@@ -310,12 +314,25 @@ class PriceStore:
         if month:
             clauses.append("month = ?")
             params.append(month)
+        if year:
+            clauses.append("month LIKE ?")
+            params.append(f"{year}-%")
+        if network:
+            clauses.append("network = ?")
+            params.append(network.lower())
         if usage_type1:
             clauses.append("usage_type1 = ?")
             params.append(usage_type1)
+        if usage_type2:
+            clauses.append("usage_type2 = ?")
+            params.append(usage_type2)
         if voltage:
             clauses.append("(voltage_level = ? OR voltage_norm = ?)")
             params.extend([voltage, voltage])
+        if keyword:
+            like = f"%{keyword}%"
+            clauses.append("(region LIKE ? OR usage_type2 LIKE ? OR voltage_level LIKE ? OR month LIKE ?)")
+            params.extend([like, like, like, like])
         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         with self.lock:
             total = self._conn.execute(
@@ -323,7 +340,7 @@ class PriceStore:
             ).fetchone()["c"]
             rows = self._conn.execute(
                 f"""SELECT * FROM price_rows {where}
-                    ORDER BY region, month, usage_type1 DESC, voltage_level
+                    ORDER BY region, month DESC, usage_type1 DESC, voltage_level
                     LIMIT ? OFFSET ?""",
                 params + [limit, offset],
             ).fetchall()
@@ -343,13 +360,20 @@ class PriceStore:
                 "SELECT DISTINCT region FROM price_rows ORDER BY region"
             ).fetchall()]
             months = [r[0] for r in self._conn.execute(
-                "SELECT DISTINCT month FROM price_rows ORDER BY month"
+                "SELECT DISTINCT month FROM price_rows ORDER BY month DESC"
             ).fetchall()]
+            years = sorted({m[:4] for m in months if len(m) >= 4 and m[:4].isdigit()}, reverse=True)
             usage = [r[0] for r in self._conn.execute(
                 "SELECT DISTINCT usage_type1 FROM price_rows WHERE usage_type1 != '' ORDER BY usage_type1"
             ).fetchall()]
+            usage2 = [r[0] for r in self._conn.execute(
+                "SELECT DISTINCT usage_type2 FROM price_rows WHERE usage_type2 != '' ORDER BY usage_type2"
+            ).fetchall()]
             voltages = [r[0] for r in self._conn.execute(
                 "SELECT DISTINCT voltage_norm FROM price_rows WHERE voltage_norm != '' ORDER BY voltage_norm"
+            ).fetchall()]
+            networks = [r[0] for r in self._conn.execute(
+                "SELECT DISTINCT network FROM price_rows WHERE network != '' ORDER BY network"
             ).fetchall()]
             row_count = self._conn.execute("SELECT COUNT(*) AS c FROM price_rows").fetchone()["c"]
             files = self._conn.execute(
@@ -358,8 +382,11 @@ class PriceStore:
         return {
             "regions": regions,
             "months": months,
+            "years": years,
             "usage_types": usage,
+            "usage_types2": usage2,
             "voltages": voltages,
+            "networks": networks,
             "row_count": row_count,
             "files": {row["status"]: row["c"] for row in files},
         }

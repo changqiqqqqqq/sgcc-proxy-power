@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import uvicorn
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
@@ -89,7 +89,16 @@ def _decorate_files(snapshot: dict[str, Any]) -> dict[str, Any]:
     for province in snapshot.get("provinces", []):
         for item in province.get("items", []):
             local = str(item.get("local_file") or "")
-            item["local_url"] = f"/files/{quote(local, safe='/')}" if local else ""
+            iid = str(item.get("item_id") or "")
+            if local and iid:
+                item["local_url"] = f"/api/files/{quote(iid, safe='')}"
+                item["download_url"] = f"/api/files/{quote(iid, safe='')}?download=1"
+            elif local:
+                item["local_url"] = f"/files/{quote(local, safe='/')}"
+                item["download_url"] = f"/files/{quote(local, safe='/')}?download=1"
+            else:
+                item["local_url"] = ""
+                item["download_url"] = ""
     return snapshot
 
 
@@ -473,16 +482,40 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
             background=BackgroundTask(lambda: Path(temporary).unlink(missing_ok=True)),
         )
 
+    def _resolve_download_target(relative_path: str) -> Path:
+        root = settings.download_dir.resolve()
+        candidates = [relative_path]
+        decoded = unquote(relative_path)
+        if decoded != relative_path:
+            candidates.append(decoded)
+        for rel in candidates:
+            cleaned = rel.lstrip("/\\")
+            target = (settings.download_dir / cleaned).resolve()
+            try:
+                target.relative_to(root)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="文件路径无效")
+            if target.is_file():
+                return target
+        raise HTTPException(status_code=404, detail="文件不存在")
+
+    @app.get("/api/files/{item_id}")
+    def api_file_download(item_id: str, download: bool = False):
+        store = getattr(service, "store", None)
+        if store is None:
+            raise HTTPException(status_code=404, detail="文件服务不可用")
+        item = store.get_item(item_id)
+        if not item or item.get("local_status") != "acquired" or not item.get("local_file"):
+            raise HTTPException(status_code=404, detail="本地文件不存在或尚未获取")
+        target = _resolve_download_target(str(item["local_file"]))
+        disposition = "attachment" if download else "inline"
+        return FileResponse(target, filename=target.name, content_disposition_type=disposition)
+
     @app.get("/files/{relative_path:path}")
-    def file_download(relative_path: str):
-        target = (settings.download_dir / relative_path).resolve()
-        try:
-            target.relative_to(settings.download_dir.resolve())
-        except ValueError:
-            raise HTTPException(status_code=400, detail="文件路径无效")
-        if not target.is_file():
-            raise HTTPException(status_code=404, detail="文件不存在")
-        return FileResponse(target, filename=target.name)
+    def file_download(relative_path: str, inline: bool = False):
+        target = _resolve_download_target(relative_path)
+        disposition = "inline" if inline else "attachment"
+        return FileResponse(target, filename=target.name, content_disposition_type=disposition)
 
     # ---------------- 代理购电价格数据 ----------------
 
@@ -580,6 +613,10 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         month: str = "",
         usage_type1: str = "",
         voltage: str = "",
+        network: str = "",
+        year: str = "",
+        usage_type2: str = "",
+        keyword: str = "",
         limit: int = 500,
         offset: int = 0,
     ):
@@ -590,6 +627,10 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
                 month=month.strip(),
                 usage_type1=usage_type1.strip(),
                 voltage=voltage.strip(),
+                network=network.strip(),
+                year=year.strip(),
+                usage_type2=usage_type2.strip(),
+                keyword=keyword.strip(),
                 limit=min(max(1, limit), 5000),
                 offset=max(0, offset),
             )
@@ -603,6 +644,10 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
         month: str = "",
         usage_type1: str = "",
         voltage: str = "",
+        network: str = "",
+        year: str = "",
+        usage_type2: str = "",
+        keyword: str = "",
     ):
         import openpyxl
 
@@ -615,6 +660,10 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
                 month=month.strip(),
                 usage_type1=usage_type1.strip(),
                 voltage=voltage.strip(),
+                network=network.strip(),
+                year=year.strip(),
+                usage_type2=usage_type2.strip(),
+                keyword=keyword.strip(),
                 limit=200000,
             )
         finally:
@@ -639,26 +688,39 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
             background=BackgroundTask(lambda: Path(temporary).unlink(missing_ok=True)),
         )
 
+    @app.post("/api/prices/parse-downloaded", dependencies=[Depends(require_admin)])
+    async def price_parse_downloaded(payload: dict[str, Any] = Body(default_factory=dict)):
+        """后台增量解析本地已下载目录中的价格资料并入库。"""
+        province = str(payload.get("province") or payload.get("region") or "").strip() or None
+        year = str(payload.get("year") or "").strip() or None
+        force = bool(payload.get("force", False))
+        return await _invoke(lambda: service.parse_downloaded(province=province, year=year, force=force))
+
     @app.post("/api/prices/parse", dependencies=[Depends(require_admin)])
     async def price_parse(payload: dict[str, Any] = Body(default_factory=dict)):
-        """解析本地已下载目录中的价格文件入库。payload: {region?, year?}"""
-        from .price_extract import EXTRACTORS
-        from .parse_prices import NETWORK_OF, SOURCE_DIRS, iter_region_files
+        """解析本地已下载目录中的价格文件入库。payload: {region?, year?, force?}"""
+        from .price_extract import parse_file, supported_regions
+        from .parse_prices import NETWORK_OF, iter_region_files
 
-        year = int(payload.get("year") or 2026)
-        region_filter = str(payload.get("region") or "").strip()
-        regions = [region_filter] if region_filter else list(EXTRACTORS)
+        region_filter = str(payload.get("region") or payload.get("province") or "").strip()
         crawl_base = payload.get("crawl_base") or os.getenv("SGCC_CRAWL_BASE", "")
         if not crawl_base:
-            raise HTTPException(status_code=400, detail="未配置爬取目录（SGCC_CRAWL_BASE）")
+            year_str = str(payload.get("year") or "").strip() or None
+            return await _invoke(
+                lambda: service.parse_downloaded(
+                    province=region_filter or None,
+                    year=year_str,
+                    force=bool(payload.get("force", False)),
+                )
+            )
+        year = int(payload.get("year") or 2026)
+        regions = [region_filter] if region_filter else supported_regions()
         store = _price_store()
         results = []
         try:
             for region in regions:
                 files = iter_region_files(Path(crawl_base), region, year)
                 for path in files:
-                    from .price_extract import parse_file
-
                     result = parse_file(path, region)
                     store.save_result(result, network=NETWORK_OF.get(region, "sgcc"))
                     results.append({
@@ -685,7 +747,24 @@ def create_app(settings: Settings | None = None, service=None) -> FastAPI:
     def price_files():
         store = _price_store()
         try:
-            return {"ok": True, "files": store.all_file_status()}
+            raw_files = store.all_file_status()
+            root = settings.download_dir.resolve()
+            by_relative: dict[str, dict[str, Any]] = {}
+            by_name: dict[str, dict[str, Any]] = {}
+            for key, info in raw_files.items():
+                normalized = str(key).replace("\\", "/")
+                try:
+                    rel = Path(key).resolve().relative_to(root).as_posix()
+                    by_relative[rel] = info
+                except (OSError, ValueError):
+                    pass
+                marker = "/downloads/"
+                if marker in normalized:
+                    by_relative.setdefault(normalized.split(marker, 1)[1], info)
+                name = Path(normalized).name
+                if name:
+                    by_name.setdefault(name, info)
+            return {"ok": True, "files": raw_files, "by_relative": by_relative, "by_name": by_name}
         finally:
             store.close()
 

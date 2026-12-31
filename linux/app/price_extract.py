@@ -538,15 +538,22 @@ def _register_ocr() -> None:
     _ocr_registered = True
 
 
+REGION_ALIASES: dict[str, str] = {
+    "内蒙古自治区": "内蒙古东部地区",
+}
+
+
 def extractor_for_region(region: str) -> BaseExtractor | None:
     _register_generic()
     _register_ocr()
-    cls = EXTRACTORS.get(region)
+    canonical = REGION_ALIASES.get(region, region)
+    cls = EXTRACTORS.get(canonical)
     return cls() if cls else None
 
 
 def supported_regions() -> list[str]:
     _register_generic()
+    _register_ocr()
     return list(EXTRACTORS)
 
 

@@ -155,20 +155,32 @@ def normalize_catalog(raw: Any, download_dir: Path | None = None, report: dict[s
             seen.add(url)
             fmt, extension = attachment_format(url, {**nested, **value})
             iid = item_id(province_code, title, url)
-            expected = expected_relative_path(province, title, url, extension, network if network == "csg" else "")
+            expected_with_network = expected_relative_path(province, title, url, extension, network)
+            expected_legacy = expected_relative_path(province, title, url, extension, "")
             record_info = report_map.get(url, {})
             local_value = record_info.get("file") or record_info.get("path") or value.get("local_file") or value.get("local_path") or ""
             local_path: Path | None = None
+            resolved_relative = ""
             if download_dir is not None:
-                candidate = Path(str(local_value)) if local_value else expected
-                candidate = candidate if candidate.is_absolute() else download_dir / candidate
-                try:
-                    resolved = candidate.resolve()
-                    resolved.relative_to(download_dir.resolve())
-                    local_path = resolved
-                except (OSError, ValueError):
-                    local_path = None
-            acquired = bool(local_path and valid_file(local_path, fmt))
+                root_dir = download_dir.resolve()
+                raw_candidates: list[Path] = []
+                if local_value:
+                    raw_candidates.append(Path(str(local_value)))
+                for candidate_rel in (expected_with_network, expected_legacy):
+                    if candidate_rel not in raw_candidates:
+                        raw_candidates.append(candidate_rel)
+                for candidate in raw_candidates:
+                    full_candidate = candidate if candidate.is_absolute() else download_dir / candidate
+                    try:
+                        resolved = full_candidate.resolve()
+                        rel_path = resolved.relative_to(root_dir)
+                    except (OSError, ValueError):
+                        continue
+                    if valid_file(resolved, fmt):
+                        local_path = resolved
+                        resolved_relative = rel_path.as_posix()
+                        break
+            acquired = bool(local_path)
             failed = bool(record_info.get("status") == "failed" or record_info.get("error")) and not acquired
             status = "acquired" if acquired else "failed" if failed else "missing"
             items.append({
@@ -189,7 +201,7 @@ def normalize_catalog(raw: Any, download_dir: Path | None = None, report: dict[s
                 "downloadable": True,
                 "local_status": status,
                 "status": status,
-                "local_file": str((Path(str(local_value)) if local_value else expected).as_posix()) if acquired else "",
+                "local_file": resolved_relative if acquired else "",
                 "bytes": local_path.stat().st_size if acquired and local_path else 0,
                 "error": str(record_info.get("error") or ""),
             })

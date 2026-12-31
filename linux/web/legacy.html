@@ -25,7 +25,7 @@
     const {
       ConfigProvider, App: AntApp, Layout, Menu, Typography, Space, Button, Segmented,
       Card, Row, Col, Table, Tag, Progress, Select, Input, Alert, Drawer, Modal,
-      Form, Switch, InputNumber, Descriptions, Divider, Spin, message
+      Form, Switch, InputNumber, Descriptions, Divider, Spin, Empty, message
     } = antd;
     const Icons = window.icons || {};
     const {
@@ -33,7 +33,8 @@
       SunOutlined, MoonOutlined, ClockCircleOutlined, KeyOutlined, CloudDownloadOutlined,
       SyncOutlined, SearchOutlined, EyeOutlined, DownloadOutlined, LinkOutlined,
       DatabaseOutlined, CheckCircleOutlined, ExclamationCircleOutlined, FolderOpenOutlined,
-      ExportOutlined, ReloadOutlined, ExperimentOutlined
+      ExportOutlined, ReloadOutlined, ExperimentOutlined, FilterOutlined,
+      AppstoreOutlined, UnorderedListOutlined, ClearOutlined, CalendarOutlined
     } = Icons;
     const {
       loadInitialTheme, persistTheme, getAdminToken, setAdminToken, apiFetch, getAppTheme
@@ -69,6 +70,29 @@
       return String(p || '').replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
     }
 
+    function extractYearMonth(title, dateText) {
+      const m1 = String(title || '').match(/(20\d{2})\s*年\s*(\d{1,2})\s*月/);
+      if (m1) {
+        const y = m1[1];
+        const m = String(Number(m1[2])).padStart(2, '0');
+        return { year: y, month: `${y}-${m}` };
+      }
+      const m2 = String(title || '').match(/(20\d{2})[-/.](\d{1,2})/);
+      if (m2) {
+        const y = m2[1];
+        const m = String(Number(m2[2])).padStart(2, '0');
+        return { year: y, month: `${y}-${m}` };
+      }
+      const m3 = String(dateText || '').match(/(20\d{2})[-/.](\d{1,2})/);
+      if (m3) {
+        const y = m3[1];
+        const m = String(Number(m3[2])).padStart(2, '0');
+        return { year: y, month: `${y}-${m}` };
+      }
+      const yOnly = String(title || dateText || '').match(/(20\d{2})/);
+      return { year: yOnly ? yOnly[1] : '', month: '' };
+    }
+
     function normalizeItem(raw, province, network) {
       const item = Object.assign({}, raw || {});
       item.title = item.title || item.name || item.knoweleTitle || item.infoTitle || '未命名资料';
@@ -77,10 +101,15 @@
       item.local_status = normStatus(item);
       item.province = item.province || province;
       item.network = String(item.network || network || 'sgcc').toLowerCase();
+      item.grid = item.grid || (item.network === 'csg' ? '南方电网' : '国家电网');
       item.path = item.path || item.local_file || item.local_path || item.file || '';
-      item.local_url = item.local_url || (item.path ? (/^https?:\/\//i.test(item.path) ? item.path : `/files/${safePath(item.path)}`) : '');
       item.item_id = String(item.item_id || item.id || item.url || `${province}-${item.title}`);
+      item.local_url = item.local_url || (item.path ? (/^https?:\/\//i.test(item.path) ? item.path : `/api/files/${encodeURIComponent(item.item_id)}`) : '');
+      item.download_url = item.download_url || (item.local_url ? (item.local_url.includes('?') ? `${item.local_url}&download=1` : `${item.local_url}?download=1`) : '');
       item.dateText = item.discovered_at || item.publish_time || item.downloaded_at || item.time || '';
+      const ym = extractYearMonth(item.title, item.dateText);
+      item.year = ym.year;
+      item.month = ym.month;
       return item;
     }
 
@@ -143,12 +172,18 @@
 
       // 目录筛选与交互
       const [gridFilter, setGridFilter] = useState('all');
-      const [provinceFilter, setProvinceFilter] = useState(undefined);
+      const [provinceFilter, setProvinceFilter] = useState([]);
+      const [yearFilter, setYearFilter] = useState(undefined);
+      const [monthFilter, setMonthFilter] = useState(undefined);
       const [typeFilter, setTypeFilter] = useState('all');
       const [statusFilter, setStatusFilter] = useState('all');
+      const [parseFilter, setParseFilter] = useState('all');
       const [keyword, setKeyword] = useState('');
+      const [viewMode, setViewMode] = useState('grouped');
+      const [parseFileMap, setParseFileMap] = useState({ by_relative: {}, by_name: {} });
       const [selectedIds, setSelectedIds] = useState([]);
       const [expandedKeys, setExpandedKeys] = useState([]);
+      const [expandedMonthKeys, setExpandedMonthKeys] = useState([]);
       const [previewItem, setPreviewItem] = useState(null);
       const [exporting, setExporting] = useState(false);
       const [parsing, setParsing] = useState(false);
@@ -159,16 +194,21 @@
       const [scheduleModeWatch, setScheduleModeWatch] = useState('daily');
 
       // 购电价格数据状态
-      const [priceSummary, setPriceSummary] = useState({ regions: [], months: [], voltages: [], row_count: 0 });
+      const [priceSummary, setPriceSummary] = useState({ regions: [], months: [], years: [], usage_types2: [], voltages: [], row_count: 0, files: {} });
+      const [priceNetwork, setPriceNetwork] = useState('all');
       const [priceRegion, setPriceRegion] = useState(undefined);
+      const [priceYear, setPriceYear] = useState(undefined);
       const [priceMonth, setPriceMonth] = useState(undefined);
       const [priceUsage, setPriceUsage] = useState('all');
+      const [priceUsage2, setPriceUsage2] = useState(undefined);
       const [priceVoltage, setPriceVoltage] = useState(undefined);
+      const [priceKeyword, setPriceKeyword] = useState('');
       const [priceRows, setPriceRows] = useState([]);
       const [priceTotal, setPriceTotal] = useState(0);
       const [priceLoading, setPriceLoading] = useState(false);
       const [priceLoaded, setPriceLoaded] = useState(false);
       const [priceDetail, setPriceDetail] = useState(null);
+      const [parsingAll, setParsingAll] = useState(false);
 
       const runtimeRef = useRef(runtime);
       runtimeRef.current = runtime;
@@ -176,6 +216,16 @@
       useEffect(() => {
         persistTheme(themeMode);
       }, [themeMode]);
+
+      const loadParseFiles = useCallback(async () => {
+        try {
+          const pf = await apiFetch('/api/prices/files');
+          setParseFileMap({
+            by_relative: pf.by_relative || {},
+            by_name: pf.by_name || {},
+          });
+        } catch (_) {}
+      }, []);
 
       const loadCatalog = useCallback(async () => {
         try {
@@ -191,12 +241,13 @@
           setCatalog(normalized);
           const validIds = new Set(normalized.flatMap(p => p.items.map(i => i.item_id)));
           setSelectedIds(prev => prev.filter(id => validIds.has(id)));
+          loadParseFiles();
         } catch (err) {
           message.error('目录读取失败：' + err.message);
         } finally {
           setCatalogLoading(false);
         }
-      }, []);
+      }, [loadParseFiles]);
 
       const refreshRuntime = useCallback(async () => {
         try {
@@ -210,31 +261,25 @@
         }
       }, []);
 
-      useEffect(() => {
-        refreshRuntime();
-        loadCatalog();
-        const timer = setInterval(async () => {
-          const wasBusy = Boolean(runtimeRef.current.scan_running || runtimeRef.current.download_running);
-          const next = await refreshRuntime();
-          const isBusy = Boolean(next && (next.scan_running || next.download_running));
-          if (wasBusy || isBusy) {
-            await loadCatalog();
-          }
-        }, 3000);
-        return () => clearInterval(timer);
-      }, [refreshRuntime, loadCatalog]);
-
       // 购电价格加载
       const queryPrices = useCallback(async (overrides) => {
+        const net = overrides && 'network' in overrides ? overrides.network : priceNetwork;
         const reg = overrides && 'region' in overrides ? overrides.region : priceRegion;
+        const yr = overrides && 'year' in overrides ? overrides.year : priceYear;
         const mon = overrides && 'month' in overrides ? overrides.month : priceMonth;
         const usg = overrides && 'usage' in overrides ? overrides.usage : priceUsage;
+        const usg2 = overrides && 'usage2' in overrides ? overrides.usage2 : priceUsage2;
         const vol = overrides && 'voltage' in overrides ? overrides.voltage : priceVoltage;
+        const kw = overrides && 'keyword' in overrides ? overrides.keyword : priceKeyword;
         const params = new URLSearchParams();
+        if (net && net !== 'all') params.set('network', net);
         if (reg) params.set('region', reg);
+        if (yr) params.set('year', yr);
         if (mon) params.set('month', mon);
         if (usg && usg !== 'all') params.set('usage_type1', usg);
+        if (usg2) params.set('usage_type2', usg2);
         if (vol) params.set('voltage', vol);
+        if (kw && kw.trim()) params.set('keyword', kw.trim());
         params.set('limit', '2000');
         setPriceLoading(true);
         try {
@@ -246,25 +291,48 @@
         } finally {
           setPriceLoading(false);
         }
-      }, [priceRegion, priceMonth, priceUsage, priceVoltage]);
+      }, [priceNetwork, priceRegion, priceYear, priceMonth, priceUsage, priceUsage2, priceVoltage, priceKeyword]);
 
-      const loadPriceSummary = useCallback(async () => {
+      const loadPriceSummary = useCallback(async (overrides) => {
         setPriceLoading(true);
         try {
           const s = await apiFetch('/api/prices/summary');
           setPriceSummary({
             regions: s.regions || [],
             months: s.months || [],
+            years: s.years || [],
+            usage_types2: s.usage_types2 || [],
             voltages: s.voltages || [],
             row_count: s.row_count || 0,
+            files: s.files || {},
           });
           setPriceLoaded(true);
-          await queryPrices();
+          await queryPrices(overrides);
         } catch (err) {
           message.error('电价摘要读取失败：' + err.message);
           setPriceLoading(false);
         }
       }, [queryPrices]);
+
+      useEffect(() => {
+        refreshRuntime();
+        loadCatalog();
+        const timer = setInterval(async () => {
+          const wasBusy = Boolean(runtimeRef.current.scan_running || runtimeRef.current.download_running);
+          const wasParsing = Boolean(runtimeRef.current.parse_running);
+          const next = await refreshRuntime();
+          const isBusy = Boolean(next && (next.scan_running || next.download_running));
+          const isParsing = Boolean(next && next.parse_running);
+          if (wasBusy || isBusy) {
+            await loadCatalog();
+          }
+          if (wasParsing && !isParsing) {
+            loadParseFiles();
+            loadPriceSummary();
+          }
+        }, 3000);
+        return () => clearInterval(timer);
+      }, [refreshRuntime, loadCatalog, loadParseFiles, loadPriceSummary]);
 
       useEffect(() => {
         if (activeNav === 'prices' && !priceLoaded) {
@@ -287,25 +355,170 @@
         return s;
       }, [catalog]);
 
+      const enrichedCatalog = useMemo(() => {
+        const byRel = parseFileMap.by_relative || {};
+        const byName = parseFileMap.by_name || {};
+        return catalog.map(p => ({
+          ...p,
+          items: (p.items || []).map(it => {
+            const rel = String(it.path || '').replace(/\\/g, '/');
+            const name = rel ? rel.split('/').pop() : '';
+            const info = (rel && byRel[rel]) || (name && byName[name]) || null;
+            const parseStatus = info ? (info.status || 'unparsed') : 'unparsed';
+            return {
+              ...it,
+              parseStatus,
+              parseRowCount: info ? Number(info.row_count || 0) : 0,
+            };
+          }),
+        }));
+      }, [catalog, parseFileMap]);
+
+      const availableYears = useMemo(() => {
+        const set = new Set();
+        for (const p of enrichedCatalog) {
+          for (const it of p.items) {
+            if (it.year) set.add(it.year);
+          }
+        }
+        return [...set].sort().reverse();
+      }, [enrichedCatalog]);
+
+      const availableMonths = useMemo(() => {
+        const set = new Set();
+        for (const p of enrichedCatalog) {
+          for (const it of p.items) {
+            if (it.month && (!yearFilter || it.year === yearFilter)) set.add(it.month);
+          }
+        }
+        return [...set].sort().reverse();
+      }, [enrichedCatalog, yearFilter]);
+
       const filteredProvinces = useMemo(() => {
         const q = keyword.trim().toLowerCase();
-        return catalog.map(p => {
+        const provSet = Array.isArray(provinceFilter) && provinceFilter.length ? new Set(provinceFilter) : null;
+        return enrichedCatalog.map(p => {
           const matched = p.items.filter(it => {
             if (typeFilter !== 'all' && it.type !== typeFilter) return false;
             if (statusFilter !== 'all' && it.local_status !== statusFilter) return false;
-            if (q && !`${p.grid} ${p.network} ${p.province} ${p.categoryTitle} ${it.title}`.toLowerCase().includes(q)) return false;
+            if (yearFilter && it.year !== yearFilter) return false;
+            if (monthFilter && it.month !== monthFilter) return false;
+            if (parseFilter !== 'all') {
+              if (parseFilter === 'parsed' && it.parseStatus !== 'success') return false;
+              if (parseFilter === 'partial' && it.parseStatus !== 'partial') return false;
+              if (parseFilter === 'failed' && it.parseStatus !== 'failed') return false;
+              if (parseFilter === 'unparsed' && it.parseStatus !== 'unparsed') return false;
+            }
+            if (q && !`${p.grid} ${p.network} ${p.province} ${p.categoryTitle} ${it.title} ${it.month}`.toLowerCase().includes(q)) return false;
             return true;
           });
           return { ...p, filteredItems: matched };
         }).filter(p => {
           if (gridFilter !== 'all' && p.network !== gridFilter) return false;
-          if (provinceFilter && p.province !== provinceFilter) return false;
-          if (q && `${p.grid} ${p.province} ${p.categoryTitle}`.toLowerCase().includes(q) && typeFilter === 'all' && statusFilter === 'all') {
+          if (provSet && !provSet.has(p.province)) return false;
+          if (
+            q &&
+            `${p.grid} ${p.province} ${p.categoryTitle}`.toLowerCase().includes(q) &&
+            typeFilter === 'all' &&
+            statusFilter === 'all' &&
+            !yearFilter &&
+            !monthFilter &&
+            parseFilter === 'all'
+          ) {
             return true;
           }
           return p.filteredItems.length > 0;
         });
-      }, [catalog, gridFilter, provinceFilter, typeFilter, statusFilter, keyword]);
+      }, [enrichedCatalog, gridFilter, provinceFilter, yearFilter, monthFilter, typeFilter, statusFilter, parseFilter, keyword]);
+
+      const filteredFlatItems = useMemo(() => {
+        return filteredProvinces.flatMap(p => p.filteredItems.map(it => ({ ...it, grid: p.grid, categoryTitle: p.categoryTitle })));
+      }, [filteredProvinces]);
+
+      const filteredMonths = useMemo(() => {
+        const groups = new Map();
+        for (const it of filteredFlatItems) {
+          const key = it.month || '未识别月份';
+          if (!groups.has(key)) {
+            groups.set(key, {
+              key,
+              month: key,
+              items: [],
+              provincesSet: new Set(),
+              sgccProvinces: new Set(),
+              csgProvinces: new Set(),
+              pdfCount: 0,
+              acquiredCount: 0,
+              parsedCount: 0,
+            });
+          }
+          const g = groups.get(key);
+          g.items.push(it);
+          g.provincesSet.add(it.province);
+          if (it.network === 'csg') g.csgProvinces.add(it.province);
+          else g.sgccProvinces.add(it.province);
+          if (it.type === 'pdf') g.pdfCount += 1;
+          if (it.local_status === 'downloaded') g.acquiredCount += 1;
+          if (it.parseStatus === 'success' || it.parseStatus === 'partial') g.parsedCount += 1;
+        }
+        return [...groups.values()]
+          .map(g => ({
+            key: g.key,
+            month: g.month,
+            items: g.items,
+            provinceCount: g.provincesSet.size,
+            provinces: [...g.provincesSet],
+            sgccCount: g.sgccProvinces.size,
+            csgCount: g.csgProvinces.size,
+            pdfCount: g.pdfCount,
+            otherCount: g.items.length - g.pdfCount,
+            acquiredCount: g.acquiredCount,
+            parsedCount: g.parsedCount,
+          }))
+          .sort((a, b) => {
+            if (a.month === '未识别月份') return 1;
+            if (b.month === '未识别月份') return -1;
+            return b.month.localeCompare(a.month);
+          });
+      }, [filteredFlatItems]);
+
+      const filteredStats = useMemo(() => {
+        let acquired = 0;
+        let parsed = 0;
+        for (const it of filteredFlatItems) {
+          if (it.local_status === 'downloaded') acquired += 1;
+          if (it.parseStatus === 'success' || it.parseStatus === 'partial') parsed += 1;
+        }
+        return {
+          provinces: filteredProvinces.length,
+          items: filteredFlatItems.length,
+          acquired,
+          parsed,
+        };
+      }, [filteredProvinces, filteredFlatItems]);
+
+      const hasCatalogFilters = Boolean(
+        gridFilter !== 'all' ||
+        (Array.isArray(provinceFilter) && provinceFilter.length > 0) ||
+        yearFilter ||
+        monthFilter ||
+        typeFilter !== 'all' ||
+        statusFilter !== 'all' ||
+        parseFilter !== 'all' ||
+        keyword.trim()
+      );
+
+      const resetCatalogFilters = () => {
+        setGridFilter('all');
+        setProvinceFilter([]);
+        setYearFilter(undefined);
+        setMonthFilter(undefined);
+        setTypeFilter('all');
+        setStatusFilter('all');
+        setParseFilter('all');
+        setKeyword('');
+        setExpandedMonthKeys([]);
+      };
 
       const selectedItemObjects = useMemo(() => {
         const set = new Set(selectedIds);
@@ -478,12 +691,63 @@
         }
       };
 
+      const handleParseDownloaded = async (options = {}) => {
+        setParsingAll(true);
+        try {
+          const body = {};
+          if (options.province) body.province = options.province;
+          if (options.year) body.year = options.year;
+          if (options.force) body.force = true;
+          const r = await apiFetch('/api/prices/parse-downloaded', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          if (r.started) {
+            message.success(r.message || '已启动后台价格解析任务');
+            await refreshRuntime();
+          } else {
+            message.info(r.message || '没有待解析的新资料');
+            await loadPriceSummary();
+          }
+        } catch (err) {
+          message.error('启动解析失败：' + err.message);
+        } finally {
+          setParsingAll(false);
+        }
+      };
+
+      const resetPriceFilters = () => {
+        setPriceNetwork('all');
+        setPriceRegion(undefined);
+        setPriceYear(undefined);
+        setPriceMonth(undefined);
+        setPriceUsage('all');
+        setPriceUsage2(undefined);
+        setPriceVoltage(undefined);
+        setPriceKeyword('');
+        queryPrices({
+          network: 'all',
+          region: undefined,
+          year: undefined,
+          month: undefined,
+          usage: 'all',
+          usage2: undefined,
+          voltage: undefined,
+          keyword: '',
+        });
+      };
+
       const handleExportPrices = async () => {
         const params = new URLSearchParams();
+        if (priceNetwork && priceNetwork !== 'all') params.set('network', priceNetwork);
         if (priceRegion) params.set('region', priceRegion);
+        if (priceYear) params.set('year', priceYear);
         if (priceMonth) params.set('month', priceMonth);
         if (priceUsage && priceUsage !== 'all') params.set('usage_type1', priceUsage);
+        if (priceUsage2) params.set('usage_type2', priceUsage2);
         if (priceVoltage) params.set('voltage', priceVoltage);
+        if (priceKeyword && priceKeyword.trim()) params.set('keyword', priceKeyword.trim());
         try {
           const headers = {};
           const resp = await fetch('/api/prices/export?' + params.toString(), { headers });
@@ -608,6 +872,111 @@
         },
       ];
 
+      const renderParseTag = (status, rowCount) => {
+        if (status === 'success') return <Tag color="cyan">已解析{rowCount ? ` (${rowCount})` : ''}</Tag>;
+        if (status === 'partial') return <Tag color="gold">部分解析</Tag>;
+        if (status === 'failed') return <Tag color="error">解析失败</Tag>;
+        return <Tag>未解析</Tag>;
+      };
+
+      const renderItemActions = (item, gridLabel) => (
+        <Space size={4}>
+          <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => setPreviewItem({ ...item, grid: gridLabel || item.grid })}>
+            详情
+          </Button>
+          {item.local_status === 'downloaded' && (item.download_url || item.local_url) ? (
+            <Button type="link" size="small" icon={<DownloadOutlined />} href={item.download_url || item.local_url} target="_blank" rel="noreferrer">
+              下载
+            </Button>
+          ) : (
+            <Button
+              type="link"
+              size="small"
+              icon={<CloudDownloadOutlined />}
+              disabled={item.downloadable === false || !item.url}
+              onClick={() => handleDownloadSingle(item)}
+            >
+              获取
+            </Button>
+          )}
+          {item.url && (
+            <Button type="link" size="small" icon={<LinkOutlined />} href={item.url} target="_blank" rel="noreferrer">
+              原文
+            </Button>
+          )}
+        </Space>
+      );
+
+      const flatItemColumns = [
+        {
+          title: '所属电网',
+          dataIndex: 'grid',
+          width: 96,
+          render: (val, row) => <Tag color={row.network === 'csg' ? 'cyan' : 'blue'}>{val}</Tag>,
+        },
+        {
+          title: '省份',
+          dataIndex: 'province',
+          width: 110,
+          render: val => <Typography.Text strong>{val}</Typography.Text>,
+        },
+        {
+          title: '月份',
+          dataIndex: 'month',
+          width: 92,
+          render: val => val || '—',
+        },
+        {
+          title: '公告与资料名称',
+          dataIndex: 'title',
+          ellipsis: true,
+          render: (t, item) => (
+            <div>
+              <Typography.Text>{t}</Typography.Text>
+              {(item.path || item.dateText) && (
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {[item.dateText, item.path].filter(Boolean).join(' · ')}
+                  </Typography.Text>
+                </div>
+              )}
+            </div>
+          ),
+        },
+        {
+          title: '格式',
+          dataIndex: 'type',
+          width: 76,
+          render: t => {
+            const map = { pdf: ['PDF', 'volcano'], image: ['图片', 'purple'], html: ['网页', 'geekblue'], other: ['其他', 'default'] };
+            const [label, color] = map[t] || map.other;
+            return <Tag color={color}>{label}</Tag>;
+          },
+        },
+        {
+          title: '获取状态',
+          dataIndex: 'local_status',
+          width: 84,
+          render: s => {
+            if (s === 'downloaded') return <Tag color="success">已获取</Tag>;
+            if (s === 'failed') return <Tag color="error">失败</Tag>;
+            return <Tag color="warning">未获取</Tag>;
+          },
+        },
+        {
+          title: '解析状态',
+          dataIndex: 'parseStatus',
+          width: 108,
+          render: (s, item) => renderParseTag(s, item.parseRowCount),
+        },
+        {
+          title: '操作',
+          width: 195,
+          fixed: 'right',
+          render: (_, item) => renderItemActions(item, item.grid),
+        },
+      ];
+
       const renderExpandedRow = (provinceRow) => {
         const subCols = [
           {
@@ -628,9 +997,15 @@
             ),
           },
           {
+            title: '月份',
+            dataIndex: 'month',
+            width: 88,
+            render: v => v || '—',
+          },
+          {
             title: '格式',
             dataIndex: 'type',
-            width: 82,
+            width: 76,
             render: t => {
               const map = { pdf: ['PDF', 'volcano'], image: ['图片', 'purple'], html: ['网页', 'geekblue'], other: ['其他', 'default'] };
               const [label, color] = map[t] || map.other;
@@ -638,9 +1013,9 @@
             },
           },
           {
-            title: '状态',
+            title: '获取状态',
             dataIndex: 'local_status',
-            width: 88,
+            width: 84,
             render: s => {
               if (s === 'downloaded') return <Tag color="success">已获取</Tag>;
               if (s === 'failed') return <Tag color="error">失败</Tag>;
@@ -648,35 +1023,15 @@
             },
           },
           {
+            title: '解析状态',
+            dataIndex: 'parseStatus',
+            width: 104,
+            render: (s, item) => renderParseTag(s, item.parseRowCount),
+          },
+          {
             title: '操作',
             width: 195,
-            render: (_, item) => (
-              <Space size={4}>
-                <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => setPreviewItem({ ...item, grid: provinceRow.grid })}>
-                  详情
-                </Button>
-                {item.local_status === 'downloaded' && item.local_url ? (
-                  <Button type="link" size="small" icon={<DownloadOutlined />} href={item.local_url} target="_blank">
-                    下载
-                  </Button>
-                ) : (
-                  <Button
-                    type="link"
-                    size="small"
-                    icon={<CloudDownloadOutlined />}
-                    disabled={item.downloadable === false || !item.url}
-                    onClick={() => handleDownloadSingle(item)}
-                  >
-                    获取
-                  </Button>
-                )}
-                {item.url && (
-                  <Button type="link" size="small" icon={<LinkOutlined />} href={item.url} target="_blank" rel="noreferrer">
-                    原文
-                  </Button>
-                )}
-              </Space>
-            ),
+            render: (_, item) => renderItemActions(item, provinceRow.grid),
           },
         ];
 
@@ -688,6 +1043,183 @@
               pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
               columns={subCols}
               dataSource={provinceRow.filteredItems}
+              rowSelection={{
+                selectedRowKeys: selectedIds,
+                onSelect: (record, selected) => {
+                  setSelectedIds(prev => selected ? [...new Set([...prev, record.item_id])] : prev.filter(x => x !== record.item_id));
+                },
+                onSelectAll: (selected, _, changeRows) => {
+                  const ids = changeRows.map(r => r.item_id);
+                  setSelectedIds(prev => selected ? [...new Set([...prev, ...ids])] : prev.filter(x => !ids.includes(x)));
+                },
+              }}
+            />
+          </div>
+        );
+      };
+
+      const monthColumns = [
+        {
+          title: '月份',
+          dataIndex: 'month',
+          width: 130,
+          render: val => (
+            <Tag color={val === '未识别月份' ? 'default' : 'orange'} style={{ fontWeight: 600, fontSize: 13 }}>
+              {val}
+            </Tag>
+          ),
+        },
+        {
+          title: '覆盖省份',
+          dataIndex: 'provinceCount',
+          render: (count, row) => (
+            <div>
+              <Space size={6} wrap>
+                <Typography.Text strong>{count} 省</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  国家电网 {row.sgccCount} · 南方电网 {row.csgCount}
+                </Typography.Text>
+              </Space>
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {row.provinces.slice(0, 8).join('、')}{row.provinces.length > 8 ? ` 等 ${row.provinces.length} 省` : ''}
+                </Typography.Text>
+              </div>
+            </div>
+          ),
+        },
+        {
+          title: '资料条数',
+          width: 90,
+          align: 'right',
+          render: (_, row) => row.items.length,
+        },
+        {
+          title: 'PDF / 图片',
+          width: 105,
+          align: 'right',
+          render: (_, row) => `${row.pdfCount} / ${row.otherCount}`,
+        },
+        {
+          title: '本地获取进度',
+          width: 170,
+          render: (_, row) => {
+            const total = row.items.length || 1;
+            const pct = Math.round((row.acquiredCount / total) * 100);
+            return (
+              <Space size={8}>
+                <Progress
+                  percent={pct}
+                  size="small"
+                  showInfo={false}
+                  strokeColor={themeMode === 'dark' ? '#2DD4BF' : '#0F8B7B'}
+                  style={{ width: 88, margin: 0 }}
+                />
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{row.acquiredCount}/{row.items.length}</Typography.Text>
+              </Space>
+            );
+          },
+        },
+        {
+          title: '已解析',
+          width: 90,
+          align: 'right',
+          render: (_, row) => (
+            <Typography.Text type={row.parsedCount > 0 ? undefined : 'secondary'}>
+              {row.parsedCount}/{row.items.length}
+            </Typography.Text>
+          ),
+        },
+        {
+          title: '操作',
+          width: 110,
+          render: (_, row) => (
+            <Button
+              type="link"
+              size="small"
+              onClick={() => {
+                const ids = row.items.map(i => i.item_id);
+                setSelectedIds(prev => [...new Set([...prev, ...ids])]);
+              }}
+            >
+              全选本月
+            </Button>
+          ),
+        },
+      ];
+
+      const renderExpandedMonthRow = (monthRow) => {
+        const subCols = [
+          {
+            title: '所属电网',
+            dataIndex: 'grid',
+            width: 92,
+            render: (val, item) => <Tag color={item.network === 'csg' ? 'cyan' : 'blue'}>{val}</Tag>,
+          },
+          {
+            title: '省份',
+            dataIndex: 'province',
+            width: 108,
+            render: val => <Typography.Text strong>{val}</Typography.Text>,
+          },
+          {
+            title: '公告与资料名称',
+            dataIndex: 'title',
+            ellipsis: true,
+            render: (t, item) => (
+              <div>
+                <Typography.Text>{t}</Typography.Text>
+                {(item.path || item.dateText) && (
+                  <div>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {[item.dateText, item.path].filter(Boolean).join(' · ')}
+                    </Typography.Text>
+                  </div>
+                )}
+              </div>
+            ),
+          },
+          {
+            title: '格式',
+            dataIndex: 'type',
+            width: 76,
+            render: t => {
+              const map = { pdf: ['PDF', 'volcano'], image: ['图片', 'purple'], html: ['网页', 'geekblue'], other: ['其他', 'default'] };
+              const [label, color] = map[t] || map.other;
+              return <Tag color={color}>{label}</Tag>;
+            },
+          },
+          {
+            title: '获取状态',
+            dataIndex: 'local_status',
+            width: 84,
+            render: s => {
+              if (s === 'downloaded') return <Tag color="success">已获取</Tag>;
+              if (s === 'failed') return <Tag color="error">失败</Tag>;
+              return <Tag color="warning">未获取</Tag>;
+            },
+          },
+          {
+            title: '解析状态',
+            dataIndex: 'parseStatus',
+            width: 104,
+            render: (s, item) => renderParseTag(s, item.parseRowCount),
+          },
+          {
+            title: '操作',
+            width: 195,
+            render: (_, item) => renderItemActions(item, item.grid),
+          },
+        ];
+
+        return (
+          <div className="sub-table-wrap">
+            <Table
+              rowKey="item_id"
+              size="small"
+              pagination={{ pageSize: 15, hideOnSinglePage: true, showSizeChanger: false }}
+              columns={subCols}
+              dataSource={monthRow.items}
               rowSelection={{
                 selectedRowKeys: selectedIds,
                 onSelect: (record, selected) => {
@@ -876,9 +1408,21 @@
                         className="section-card"
                         title="双电网代理购电目录"
                         extra={
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            显示 {filteredProvinces.length} / {catalog.length} 个省级来源
-                          </Typography.Text>
+                          <Space size={12} wrap>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              匹配 {filteredStats.provinces} / {catalog.length} 省 · {filteredStats.items.toLocaleString()} 份资料（已获取 {filteredStats.acquired} · 已解析 {filteredStats.parsed}）
+                            </Typography.Text>
+                            <Segmented
+                              size="small"
+                              value={viewMode}
+                              onChange={setViewMode}
+                              options={[
+                                { value: 'grouped', label: '按省份分组', icon: AppstoreOutlined ? <AppstoreOutlined /> : null },
+                                { value: 'monthly', label: '按月份分组', icon: CalendarOutlined ? <CalendarOutlined /> : null },
+                                { value: 'flat', label: '资料列表', icon: UnorderedListOutlined ? <UnorderedListOutlined /> : null },
+                              ]}
+                            />
+                          </Space>
                         }
                       >
                         <div className="filter-toolbar">
@@ -893,16 +1437,45 @@
                               ]}
                             />
                             <Select
+                              mode="multiple"
                               allowClear
                               showSearch
+                              maxTagCount="responsive"
                               placeholder="全部省份"
-                              style={{ width: 130 }}
+                              style={{ minWidth: 145, maxWidth: 240 }}
                               value={provinceFilter}
                               onChange={setProvinceFilter}
                               options={[...new Set(catalog.map(p => p.province))].map(v => ({ value: v, label: v }))}
                             />
                             <Select
+                              allowClear
+                              placeholder="全部年份"
                               style={{ width: 108 }}
+                              value={yearFilter}
+                              onChange={v => {
+                                setYearFilter(v);
+                                if (v && monthFilter && !monthFilter.startsWith(v)) setMonthFilter(undefined);
+                                if (v) setViewMode('monthly');
+                              }}
+                              options={availableYears.map(v => ({ value: v, label: `${v}年` }))}
+                            />
+                            <Select
+                              allowClear
+                              showSearch
+                              placeholder="全部月份"
+                              style={{ width: 118 }}
+                              value={monthFilter}
+                              onChange={v => {
+                                setMonthFilter(v);
+                                if (v) {
+                                  setViewMode('monthly');
+                                  setExpandedMonthKeys([v]);
+                                }
+                              }}
+                              options={availableMonths.map(v => ({ value: v, label: v }))}
+                            />
+                            <Select
+                              style={{ width: 104 }}
                               value={typeFilter}
                               onChange={setTypeFilter}
                               options={[
@@ -914,27 +1487,68 @@
                               ]}
                             />
                             <Select
-                              style={{ width: 108 }}
+                              style={{ width: 104 }}
                               value={statusFilter}
                               onChange={setStatusFilter}
                               options={[
-                                { value: 'all', label: '全部状态' },
+                                { value: 'all', label: '获取状态' },
                                 { value: 'downloaded', label: '已获取' },
                                 { value: 'missing', label: '未获取' },
                                 { value: 'failed', label: '失败' },
+                              ]}
+                            />
+                            <Select
+                              style={{ width: 108 }}
+                              value={parseFilter}
+                              onChange={setParseFilter}
+                              options={[
+                                { value: 'all', label: '解析状态' },
+                                { value: 'parsed', label: '已解析' },
+                                { value: 'partial', label: '部分解析' },
+                                { value: 'failed', label: '解析失败' },
+                                { value: 'unparsed', label: '未解析' },
                               ]}
                             />
                             <Input
                               allowClear
                               prefix={<SearchOutlined />}
                               placeholder="搜索省份、栏目或公告名称"
-                              style={{ width: 220 }}
+                              style={{ width: 210 }}
                               value={keyword}
                               onChange={e => setKeyword(e.target.value)}
                             />
+                            {hasCatalogFilters && (
+                              <Button icon={ClearOutlined ? <ClearOutlined /> : null} onClick={resetCatalogFilters}>
+                                重置筛选
+                              </Button>
+                            )}
                           </Space>
 
                           <Space wrap size={8}>
+                            {viewMode === 'grouped' && filteredProvinces.length > 0 && (
+                              <Button
+                                onClick={() => setExpandedKeys(expandedKeys.length ? [] : filteredProvinces.map(p => p.key))}
+                              >
+                                {expandedKeys.length ? '收起全部' : '展开全部'}
+                              </Button>
+                            )}
+                            {viewMode === 'monthly' && filteredMonths.length > 0 && (
+                              <Button
+                                onClick={() => setExpandedMonthKeys(expandedMonthKeys.length ? [] : filteredMonths.map(m => m.key))}
+                              >
+                                {expandedMonthKeys.length ? '收起全部' : '展开全部'}
+                              </Button>
+                            )}
+                            {filteredFlatItems.length > 0 && (
+                              <Button
+                                onClick={() => {
+                                  const ids = filteredFlatItems.map(i => i.item_id);
+                                  setSelectedIds(prev => [...new Set([...prev, ...ids])]);
+                                }}
+                              >
+                                全选筛选 ({filteredFlatItems.length})
+                              </Button>
+                            )}
                             {selectedIds.length > 0 && (
                               <Button onClick={() => setSelectedIds([])}>清空已选 ({selectedIds.length})</Button>
                             )}
@@ -964,26 +1578,83 @@
                           </Space>
                         </div>
 
-                        <Table
-                          rowKey="key"
-                          loading={catalogLoading}
-                          columns={provinceColumns}
-                          dataSource={filteredProvinces}
-                          pagination={false}
-                          scroll={{ x: 880 }}
-                          locale={{ emptyText: '暂无符合条件的省份或资料' }}
-                          expandable={{
-                            expandedRowKeys: expandedKeys,
-                            onExpandedRowsChange: setExpandedKeys,
-                            expandedRowRender: renderExpandedRow,
-                          }}
-                        />
+                        {viewMode === 'grouped' ? (
+                          <Table
+                            rowKey="key"
+                            loading={catalogLoading}
+                            columns={provinceColumns}
+                            dataSource={filteredProvinces}
+                            pagination={false}
+                            scroll={{ x: 880 }}
+                            locale={{ emptyText: '暂无符合条件的省份或资料' }}
+                            expandable={{
+                              expandedRowKeys: expandedKeys,
+                              onExpandedRowsChange: setExpandedKeys,
+                              expandedRowRender: renderExpandedRow,
+                            }}
+                          />
+                        ) : viewMode === 'monthly' ? (
+                          <Table
+                            rowKey="key"
+                            loading={catalogLoading}
+                            columns={monthColumns}
+                            dataSource={filteredMonths}
+                            pagination={{ pageSize: 12, hideOnSinglePage: true, showSizeChanger: false }}
+                            scroll={{ x: 900 }}
+                            locale={{ emptyText: '暂无符合条件的月份或资料' }}
+                            expandable={{
+                              expandedRowKeys: expandedMonthKeys,
+                              onExpandedRowsChange: setExpandedMonthKeys,
+                              expandedRowRender: renderExpandedMonthRow,
+                            }}
+                          />
+                        ) : (
+                          <Table
+                            rowKey="item_id"
+                            loading={catalogLoading}
+                            columns={flatItemColumns}
+                            dataSource={filteredFlatItems}
+                            scroll={{ x: 1120 }}
+                            pagination={{ pageSize: 20, showSizeChanger: true, pageSizeOptions: ['20', '50', '100'] }}
+                            locale={{ emptyText: '暂无符合条件的资料' }}
+                            rowSelection={{
+                              selectedRowKeys: selectedIds,
+                              onSelect: (record, selected) => {
+                                setSelectedIds(prev => selected ? [...new Set([...prev, record.item_id])] : prev.filter(x => x !== record.item_id));
+                              },
+                              onSelectAll: (selected, _, changeRows) => {
+                                const ids = changeRows.map(r => r.item_id);
+                                setSelectedIds(prev => selected ? [...new Set([...prev, ...ids])] : prev.filter(x => !ids.includes(x)));
+                              },
+                            }}
+                          />
+                        )}
                       </Card>
                     </div>
                   )}
 
                   {activeNav === 'prices' && (
                     <div className="page-stack">
+                      {(runtime.parse_running || runtime.parse_message) && (
+                        <Alert
+                          type={runtime.parse_running ? 'info' : (runtime.parse_failed > 0 && runtime.parse_parsed === 0 ? 'warning' : 'success')}
+                          showIcon
+                          message={runtime.parse_running ? '正在解析已下载代理购电资料…' : '价格解析状态'}
+                          description={
+                            <div>
+                              <div>{runtime.parse_message}</div>
+                              {runtime.parse_running && runtime.parse_total > 0 && (
+                                <Progress
+                                  percent={Math.round((runtime.parse_completed / runtime.parse_total) * 100)}
+                                  size="small"
+                                  style={{ marginTop: 6, maxWidth: 420 }}
+                                />
+                              )}
+                            </div>
+                          }
+                        />
+                      )}
+
                       <Card
                         className="section-card"
                         title="分时代理购电价格数据（元 / kWh）"
@@ -995,22 +1666,45 @@
                       >
                         <div className="filter-toolbar">
                           <Space wrap size={8}>
+                            <Segmented
+                              value={priceNetwork}
+                              onChange={v => { setPriceNetwork(v); queryPrices({ network: v }); }}
+                              options={[
+                                { value: 'all', label: '全部电网' },
+                                { value: 'sgcc', label: '国家电网' },
+                                { value: 'csg', label: '南方电网' },
+                              ]}
+                            />
                             <Select
                               allowClear
                               showSearch
                               placeholder="全部地区"
-                              style={{ width: 165 }}
+                              style={{ width: 155 }}
                               value={priceRegion}
                               onChange={v => { setPriceRegion(v); queryPrices({ region: v }); }}
                               options={priceSummary.regions.map(v => ({ value: v, label: v }))}
                             />
                             <Select
                               allowClear
+                              placeholder="全部年份"
+                              style={{ width: 108 }}
+                              value={priceYear}
+                              onChange={v => {
+                                setPriceYear(v);
+                                const nextMonth = (v && priceMonth && !priceMonth.startsWith(v)) ? undefined : priceMonth;
+                                if (nextMonth !== priceMonth) setPriceMonth(nextMonth);
+                                queryPrices({ year: v, month: nextMonth });
+                              }}
+                              options={(priceSummary.years || []).map(v => ({ value: v, label: `${v}年` }))}
+                            />
+                            <Select
+                              allowClear
+                              showSearch
                               placeholder="全部月份"
-                              style={{ width: 130 }}
+                              style={{ width: 120 }}
                               value={priceMonth}
                               onChange={v => { setPriceMonth(v); queryPrices({ month: v }); }}
-                              options={priceSummary.months.map(v => ({ value: v, label: v }))}
+                              options={(priceSummary.months || []).filter(m => !priceYear || m.startsWith(priceYear)).map(v => ({ value: v, label: v }))}
                             />
                             <Segmented
                               value={priceUsage}
@@ -1023,16 +1717,46 @@
                             />
                             <Select
                               allowClear
-                              placeholder="全部电压等级"
+                              showSearch
+                              placeholder="全部用电类别"
                               style={{ width: 145 }}
+                              value={priceUsage2}
+                              onChange={v => { setPriceUsage2(v); queryPrices({ usage2: v }); }}
+                              options={(priceSummary.usage_types2 || []).map(v => ({ value: v, label: v }))}
+                            />
+                            <Select
+                              allowClear
+                              placeholder="全部电压等级"
+                              style={{ width: 140 }}
                               value={priceVoltage}
                               onChange={v => { setPriceVoltage(v); queryPrices({ voltage: v }); }}
                               options={priceSummary.voltages.map(v => ({ value: v, label: v }))}
                             />
+                            <Input
+                              allowClear
+                              prefix={<SearchOutlined />}
+                              placeholder="搜索地区/类别/电压"
+                              style={{ width: 175 }}
+                              value={priceKeyword}
+                              onChange={e => setPriceKeyword(e.target.value)}
+                              onPressEnter={() => queryPrices()}
+                            />
+                            {(priceNetwork !== 'all' || priceRegion || priceYear || priceMonth || priceUsage !== 'all' || priceUsage2 || priceVoltage || priceKeyword) && (
+                              <Button icon={ClearOutlined ? <ClearOutlined /> : null} onClick={resetPriceFilters}>
+                                重置
+                              </Button>
+                            )}
                           </Space>
 
                           <Space wrap size={8}>
-                            <Button icon={<ReloadOutlined />} onClick={() => queryPrices()}>刷新查询</Button>
+                            <Button
+                              icon={<ExperimentOutlined />}
+                              loading={parsingAll || Boolean(runtime.parse_running)}
+                              onClick={() => handleParseDownloaded({ province: priceRegion, year: priceYear })}
+                            >
+                              {runtime.parse_running ? '解析中…' : '解析已下载资料'}
+                            </Button>
+                            <Button icon={<ReloadOutlined />} onClick={() => loadPriceSummary()}>刷新查询</Button>
                             <Button type="primary" icon={<ExportOutlined />} onClick={handleExportPrices}>
                               导出 Excel
                             </Button>
@@ -1046,7 +1770,20 @@
                           dataSource={priceRows}
                           scroll={{ x: 1240 }}
                           pagination={{ pageSize: 20, showSizeChanger: true, pageSizeOptions: ['20', '50', '100'] }}
-                          locale={{ emptyText: '没有符合条件的电价数据' }}
+                          locale={{
+                            emptyText: priceSummary.row_count === 0 ? (
+                              <Empty description="尚未解析代理购电价格数据">
+                                <Button
+                                  type="primary"
+                                  icon={<ExperimentOutlined />}
+                                  loading={parsingAll || Boolean(runtime.parse_running)}
+                                  onClick={() => handleParseDownloaded()}
+                                >
+                                  立即解析已下载资料
+                                </Button>
+                              </Empty>
+                            ) : '没有符合条件的电价数据',
+                          }}
                         />
                       </Card>
                     </div>
@@ -1069,8 +1806,8 @@
                         官网原文
                       </Button>
                     )}
-                    {previewItem.local_status === 'downloaded' && previewItem.local_url ? (
-                      <Button type="primary" icon={<DownloadOutlined />} href={previewItem.local_url} target="_blank">
+                    {previewItem.local_status === 'downloaded' && (previewItem.download_url || previewItem.local_url) ? (
+                      <Button type="primary" icon={<DownloadOutlined />} href={previewItem.download_url || previewItem.local_url} target="_blank" rel="noreferrer">
                         下载附件
                       </Button>
                     ) : (
