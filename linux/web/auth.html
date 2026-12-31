@@ -184,12 +184,17 @@ input::placeholder { color:#96959b; }
 .code-btn { padding:0 14px; color:var(--link); font-weight:600; }
 .captcha-img:hover,.code-btn:hover { border-color:var(--brand); }
 .submit,#switch { background:var(--brand); color:white; }
-.submit { width:100%; min-height:44px; margin-top:4px; border-radius:8px; font-size:16px; }
-.submit:hover,#switch:hover { filter:brightness(1.1); }
+.submit { width:100%; min-height:44px; margin-top:4px; border-radius:8px; font-size:16px; transition:filter .15s ease, opacity .15s ease; }
+.submit:hover:not(:disabled),#switch:hover { filter:brightness(1.1); }
+.submit:disabled { opacity:.75; cursor:wait; }
 .auth-footer button { color:var(--link); font-weight:650; }
-.message { display:none; margin:12px 0 0; padding:10px 12px; border-radius:8px; }
-.message.error { display:block; color:#a42b26; background:#ffebe8; }
-.message.ok { display:block; color:#076455; background:#e4f7ef; }
+.toast-host { position:fixed; top:20px; left:50%; transform:translateX(-50%); z-index:1200; pointer-events:none; width:min(420px, calc(100vw - 32px)); display:flex; justify-content:center; }
+.message { pointer-events:auto; display:inline-flex; align-items:center; gap:8px; max-width:100%; padding:10px 16px; border-radius:10px; font-size:14px; font-weight:500; line-height:1.45; box-shadow:0 10px 28px rgba(24,27,39,.14); border:1px solid transparent; opacity:0; transform:translateY(-10px); transition:opacity .2s ease, transform .2s ease; visibility:hidden; }
+.message.show { opacity:1; transform:translateY(0); visibility:visible; }
+.message.error { color:#a42b26; background:#fff2f0; border-color:#ffccc7; }
+.message.ok { color:#076455; background:#eefbf5; border-color:#b7ebcf; }
+[data-theme=dark] .message.error { color:#ffccc7; background:#2a1618; border-color:#5c2629; box-shadow:0 10px 28px rgba(0,0,0,.45); }
+[data-theme=dark] .message.ok { color:#9ef0c9; background:#102a22; border-color:#1e5543; box-shadow:0 10px 28px rgba(0,0,0,.45); }
 [hidden] { display:none!important; }
 [data-theme=dark] { --ink:#f6f2ef; --muted:#b0b5c3; --border:#383e50; --brand:#de5216; --link:#ff9662; --input:#111727; color-scheme:dark; }
 [data-theme=dark] body.account-layout { background:radial-gradient(ellipse at 26% 48%,#533124,transparent 55%),#090f1b; }
@@ -221,6 +226,7 @@ input::placeholder { color:#96959b; }
 </style>
 </head>
 <body class="account-layout">
+<div class="toast-host" aria-live="polite"><div class="message" id="message" role="status"></div></div>
 <header><div class="frame bar">
   <a class="brand" href="login"><img src="heli/heali-energy-logo.png" width="42" height="42" alt="">
     <span><strong>河狸数能</strong><small>95598 代理购电资料中心</small></span>
@@ -277,7 +283,6 @@ input::placeholder { color:#96959b; }
       </div>
       <button class="submit" id="submit" type="submit">登录</button>
     </form>
-    <div class="message" id="message" role="status"></div>
     <div class="auth-footer"><span id="footText">第一次使用？</span><button type="button" id="footSwitch">注册账号</button></div>
   </div></div>
 </section>
@@ -359,27 +364,39 @@ $('#sendCode').addEventListener('click',async()=>{
     startCountdown(60);
   }catch(err){show('error',err.message);resetCodeBtn();}
 });
-function show(type,text){const el=$('#message');el.className='message '+type;el.textContent=text;}
+let toastTimer=null;
+function clearToast(){if(toastTimer){clearTimeout(toastTimer);toastTimer=null;}const el=$('#message');el.className='message';el.textContent='';}
+function show(type,text,autoHideMs){
+  if(toastTimer){clearTimeout(toastTimer);toastTimer=null;}
+  const el=$('#message');el.textContent=text;el.className='message '+type+' show';
+  const delay=autoHideMs!==undefined?autoHideMs:(type==='error'?4500:3000);
+  if(delay>0){toastTimer=setTimeout(()=>{el.classList.remove('show');},delay);}
+}
 
 $('#form').addEventListener('submit',async e=>{
   e.preventDefault();
   const account=$('#account').value.trim(),password=$('#password').value,captcha=$('#captcha').value.trim();
   if(mode==='register'&&password!==$('#confirm').value){show('error','两次输入的密码不一致');return;}
-  const btn=$('#submit');btn.disabled=true;
+  const btn=$('#submit');const defaultLabel=mode==='login'?'登录':'注册并登录';
+  btn.disabled=true;btn.textContent=mode==='login'?'登录中…':'注册中…';
+  let redirecting=false;
   try{
     const body={account,password,captcha,captcha_id:captchaId};
     if(mode==='register')body.code=$('#code').value.trim();
     const r=await fetch(base+'/api/auth/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json();
     if(!r.ok)throw Error(j.detail||'操作失败');
-    show('ok',mode==='login'?'登录成功，正在跳转…':'注册成功，正在进入工作台…');
-    if(j.pending){show('ok',j.message);refreshCaptcha();$('#captcha').value='';return;}
+    if(j.pending){show('ok',j.message,5000);refreshCaptcha();$('#captcha').value='';return;}
+    redirecting=true;
+    const okText=mode==='login'?'登录成功，正在跳转…':'注册成功，正在进入工作台…';
+    btn.textContent=okText;
+    show('ok',okText,0);
     const target=new URLSearchParams(location.search).get('next');
     const dest=['/energy','/green','/catalog','/legacy'].includes(target)?target:'/catalog';
-    setTimeout(()=>location.replace(base+dest),400);
+    setTimeout(()=>location.replace(base+dest),350);
   }catch(err){
     show('error',err.message);refreshCaptcha();$('#captcha').value='';
-  }finally{btn.disabled=false;}
+  }finally{if(!redirecting){btn.disabled=false;btn.textContent=defaultLabel;}}
 });
 setMode(location.pathname.endsWith('/register')||new URLSearchParams(location.search).get('mode')==='register'?'register':'login');
 </script>
